@@ -47,14 +47,15 @@ class OtelMetricsTransport implements MetricsTransport {
   private readonly gauges = new Map<string, ReturnType<Meter['createGauge']>>();
   private readonly provider: MeterProvider;
   private readonly reader: MetricReader;
-  private exporter?: PushMetricExporter;
-  private readonly exporterFactory: MetricsExporterFactory;
+  private readonly exporter: PushMetricExporter;
   private readonly options: MetricsTransportOptions;
   private readonly controller = new AbortController();
   private flushPromise?: Promise<void>;
   private shutdownPromise?: Promise<PromiseSettledResult<void>[]>;
   private readonly meter: Meter;
-  private deadlineAt = 0;
+  // Monotonic milliseconds (performance.now()): a wall-clock change must not
+  // move the deadline. Infinity until flush() starts the budget.
+  private deadlineAt = Number.POSITIVE_INFINITY;
   private phase: MetricsFlushPhase = 'collect';
   // The first real failure outlives a cleanup that later runs out of budget.
   private failure?: Error;
@@ -68,9 +69,11 @@ class OtelMetricsTransport implements MetricsTransport {
   ) {
     this.provider = provider;
     this.reader = reader;
-    this.exporterFactory = exporterFactory;
     this.meter = meter;
     this.options = options;
+    // Built before the budget starts: the SDK constructor reads the OTLP TLS
+    // files synchronously, and that time must not be charged to flush().
+    this.exporter = exporterFactory(options, this.controller.signal, () => this.abortIfExpired());
   }
 
   public recordGauge(name: string, value: number, attributes?: MetricAttributes): void {
@@ -92,7 +95,7 @@ class OtelMetricsTransport implements MetricsTransport {
   }
 
   private async flushOnce(): Promise<void> {
-    this.deadlineAt = Date.now() + this.options.timeoutMs;
+    this.deadlineAt = performance.now() + this.options.timeoutMs;
     let timer: NodeJS.Timeout | undefined;
     const deadline = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
@@ -115,14 +118,24 @@ class OtelMetricsTransport implements MetricsTransport {
   }
 
   private remainingMs(): number {
-    return Math.max(1, this.deadlineAt - Date.now());
+    return Math.max(1, this.deadlineAt - performance.now());
   }
 
   // The deadline timer can run late when synchronous work blocks the event loop,
-  // so the clock is also checked before export and before every new connection.
+  // so the clock is also checked before export, before every new connection and
+  // when a result arrives (see expireIfLate).
   private abortIfExpired(): void {
-    if (Date.now() >= this.deadlineAt && !this.controller.signal.aborted) {
+    if (performance.now() >= this.deadlineAt && !this.controller.signal.aborted) {
       this.controller.abort(this.failure ?? timeoutError(this.phase));
+    }
+  }
+
+  // A result that arrives strictly after the deadline is a timeout even if the
+  // delayed timer has not aborted yet; one exactly at the deadline still counts.
+  // Starting work uses >= (abortIfExpired), accepting its result uses >.
+  private expireIfLate(): void {
+    if (performance.now() > this.deadlineAt) {
+      this.abortIfExpired();
     }
   }
 
@@ -134,7 +147,7 @@ class OtelMetricsTransport implements MetricsTransport {
   private shutdown(): Promise<PromiseSettledResult<void>[]> {
     this.shutdownPromise ??= Promise.allSettled([
       Promise.resolve().then(() => this.provider.shutdown({ timeoutMillis: this.remainingMs() })),
-      Promise.resolve().then(() => this.exporter?.shutdown()),
+      Promise.resolve().then(() => this.exporter.shutdown()),
     ]);
 
     return this.shutdownPromise;
@@ -152,16 +165,14 @@ class OtelMetricsTransport implements MetricsTransport {
       }
       if (resourceMetrics.scopeMetrics.length > 0) {
         this.phase = 'export';
-        this.exporter = this.exporterFactory({ ...this.options, timeoutMs: this.remainingMs() }, signal, () =>
-          this.abortIfExpired(),
-        );
-        this.throwIfExpired();
-        await exportCollectedMetrics(this.exporter, resourceMetrics, signal);
-        // The network work is done: only an abort that already happened may
-        // discard an acknowledged export. forceFlush() after it is immediate.
+        await exportCollectedMetrics(this.exporter, resourceMetrics, signal, () => this.expireIfLate());
+        // The export result was accepted in time; an abort that already
+        // happened still wins. forceFlush() after it is immediate.
         signal.throwIfAborted();
         this.phase = 'force_flush';
         await this.exporter.forceFlush();
+        this.expireIfLate();
+        signal.throwIfAborted();
       }
     } catch (error) {
       exportFailure = withPhase(normalizeMetricError(error, 'metrics_export_failed'), this.phase);
@@ -170,11 +181,12 @@ class OtelMetricsTransport implements MetricsTransport {
 
     this.phase = 'shutdown';
     const results = await this.shutdown();
-    // Report the recorded outcome truthfully; the deadline timer, not the
-    // clock, decides whether completed work still counts as a timeout.
+    // The first real failure is reported as is. Otherwise cleanup that ends
+    // strictly after the deadline is a timeout, as for the export result.
     if (exportFailure !== undefined) {
       throw exportFailure;
     }
+    this.expireIfLate();
     signal.throwIfAborted();
     for (const result of results) {
       if (result.status === 'rejected') {
@@ -206,6 +218,7 @@ function exportCollectedMetrics(
   exporter: PushMetricExporter,
   resourceMetrics: ResourceMetrics,
   signal: AbortSignal,
+  beforeResult: () => void,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     let completed = false;
@@ -229,6 +242,12 @@ function exportCollectedMetrics(
     try {
       signal.throwIfAborted();
       exporter.export(resourceMetrics, result => {
+        beforeResult();
+        if (signal.aborted) {
+          onAbort();
+
+          return;
+        }
         finish(
           result.code === ExportResultCode.SUCCESS
             ? undefined
@@ -268,6 +287,8 @@ export function otlpTlsOptionsFromEnv(): { ca?: Buffer; cert?: Buffer; key?: Buf
   return Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined));
 }
 
+// Runs when the transport is created, before the flush budget starts. The SDK
+// timeout is the whole budget; the shared deadline above ends the export first.
 function createOtelExporter(
   options: MetricsTransportOptions,
   signal: AbortSignal,
@@ -288,8 +309,8 @@ export function createOtelTransport(
   options: MetricsTransportOptions,
   exporterFactory: MetricsExporterFactory = createOtelExporter,
 ): MetricsTransport {
-  // The exporter is created lazily after collection; reject a malformed
-  // endpoint now so misconfiguration still surfaces as monium_metrics_init_error.
+  // Reject a malformed endpoint with a stable code, so misconfiguration
+  // surfaces as monium_metrics_init_error before any exporter exists.
   if (!URL.canParse(options.endpoint)) {
     throw Object.assign(new Error('Invalid metrics endpoint'), { code: 'metrics_endpoint_invalid' });
   }

@@ -47,13 +47,15 @@ class LazyInvocationMetrics implements InvocationMetrics {
   public async flush(): Promise<void> {
     if (this.flushed || !this.transport) return;
     this.flushed = true;
-    const startedAt = Date.now();
+    // Monotonic like the transport budget, so a clock change cannot skew it.
+    const startedAt = performance.now();
+    const elapsedMs = () => Math.round(performance.now() - startedAt);
 
     try {
       await this.transport.flush();
-      logMetricExportCompleted(this.logger, Date.now() - startedAt);
+      logMetricExportCompleted(this.logger, elapsedMs());
     } catch (error) {
-      logMetricError(this.logger, 'monium_metrics_export_error', error, Date.now() - startedAt);
+      logMetricError(this.logger, 'monium_metrics_export_error', error, elapsedMs());
     }
   }
 

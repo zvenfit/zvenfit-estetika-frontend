@@ -1,7 +1,7 @@
 import { ExportResultCode } from '@opentelemetry/core';
 import { MetricReader, type PushMetricExporter } from '@opentelemetry/sdk-metrics';
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { setImmediate as drainMicrotasks } from 'node:timers/promises';
 
 import { _private } from '../../handler';
@@ -31,6 +31,13 @@ const TIMER_EVENT = {
 };
 
 type StalledStage = 'none' | 'export' | 'forceFlush' | 'shutdown' | 'export-and-shutdown';
+
+// Mocked timers plus a deadline clock that follows the mocked Date: the
+// transport measures its budget with performance.now().
+function useMockClock(t: TestContext): void {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  t.mock.method(performance, 'now', () => Date.now());
+}
 
 function deferred() {
   let resolve!: () => void;
@@ -171,7 +178,7 @@ test('timer returns its queue result after healthy metric export and shutdown', 
 });
 
 test('the overall deadline releases a missing export callback', { timeout: 2000 }, async t => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  useMockClock(t);
   const f = fixture('export');
   const invocation = f.handler(TIMER_EVENT);
   await f.entered.promise;
@@ -190,7 +197,7 @@ test('the overall deadline releases a missing export callback', { timeout: 2000 
 const TIMED_OUT_PHASE = { forceFlush: 'force_flush', shutdown: 'shutdown', 'export-and-shutdown': 'export' } as const;
 for (const stage of ['forceFlush', 'shutdown', 'export-and-shutdown'] as const) {
   test(`timer completes within the metrics budget when ${stage} stalls`, { timeout: 2000 }, async t => {
-    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    useMockClock(t);
     const f = fixture(stage);
     let settled = false;
     const invocation = f.handler(TIMER_EVENT).finally(() => {
@@ -238,7 +245,7 @@ for (const stage of ['forceFlush', 'shutdown', 'export-and-shutdown'] as const) 
 }
 
 test('a completed delivery keeps its worker result when the metric export stalls', { timeout: 2000 }, async t => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  useMockClock(t);
   const f = fixture('export', { pendingNotification: true });
   const invocation = f.handler(TIMER_EVENT);
   await f.entered.promise;
@@ -270,7 +277,7 @@ test('a completed delivery keeps its worker result when the exporter rejects', a
 });
 
 test('collection time counts against the same budget as export and shutdown', { timeout: 2000 }, async t => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  useMockClock(t);
   const collect = MetricReader.prototype.collect;
   t.mock.method(
     MetricReader.prototype,
@@ -289,7 +296,9 @@ test('collection time counts against the same budget as export and shutdown', { 
   await drainMicrotasks();
   t.mock.timers.tick(3000);
   await f.entered.promise;
-  assert.equal(f.exporterBudget(), 2000);
+  // The exporter is built before the budget starts and gets the whole budget;
+  // the shared deadline, not the SDK timeout, ends the flush.
+  assert.equal(f.exporterBudget(), METRICS_TIMEOUT_MS);
   t.mock.timers.tick(1999);
   await drainMicrotasks();
   assert.equal(settled, false);
@@ -302,7 +311,7 @@ test('collection time counts against the same budget as export and shutdown', { 
 });
 
 test('collection that finishes after cancellation cannot start an export', { timeout: 2000 }, async t => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  useMockClock(t);
   const collect = MetricReader.prototype.collect;
   const gate = deferred();
   const entered = deferred();
@@ -325,16 +334,17 @@ test('collection that finishes after cancellation cannot start an export', { tim
   assert.deepEqual(await invocation, EMPTY_QUEUE_RESULT);
   gate.resolve();
   await drainMicrotasks();
-  assert.deepEqual(f.calls, []);
+  // Export never starts; the exporter built in advance is only shut down.
+  assert.deepEqual(f.calls, ['shutdown']);
   assert.equal(f.logs.length, 2);
   assert.equal(f.logs[1]?.error_code, 'metrics_export_timeout');
   assert.equal(f.logs[1]?.phase, 'collect');
 });
 
-// Outcomes that land exactly on the deadline, before its timer has run, must be
-// reported as what they are: the budget only gates starting network work.
+// Outcomes that land exactly on the deadline, before its timer has run, are
+// reported as what they are; only one strictly after the deadline is a timeout.
 test('an export that fails at the deadline keeps the exporter error code and phase', { timeout: 2000 }, async t => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  useMockClock(t);
   const f = fixture('export');
   const invocation = f.handler(TIMER_EVENT);
   await f.entered.promise;
@@ -356,7 +366,7 @@ test('an export that fails at the deadline keeps the exporter error code and pha
 });
 
 test('an export acknowledged at the deadline is reported as completed', { timeout: 2000 }, async t => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  useMockClock(t);
   const f = fixture('export');
   const invocation = f.handler(TIMER_EVENT);
   await f.entered.promise;
@@ -366,6 +376,102 @@ test('an export acknowledged at the deadline is reported as completed', { timeou
   await drainMicrotasks();
 
   assert.deepEqual(await invocation, EMPTY_QUEUE_RESULT);
+  assert.deepEqual(f.calls, ['export', 'forceFlush', 'shutdown']);
+  assert.deepEqual(
+    f.logs.map(log => log.event),
+    ['retry_worker_completed', 'monium_metrics_export_completed'],
+  );
+});
+
+// A busy event loop can run a ready response before the overdue deadline timer.
+test('an export acknowledged after the deadline, before its timer runs, is a timeout', { timeout: 2000 }, async t => {
+  useMockClock(t);
+  const f = fixture('export');
+  const invocation = f.handler(TIMER_EVENT);
+  await f.entered.promise;
+
+  t.mock.timers.setTime(Date.now() + METRICS_TIMEOUT_MS + 1);
+  f.completeExport({ code: ExportResultCode.SUCCESS });
+  await drainMicrotasks();
+
+  assert.deepEqual(await invocation, EMPTY_QUEUE_RESULT);
+  assert.deepEqual(f.calls, ['export', 'shutdown']);
+  const failure = f.logs.find(log => log.event === 'monium_metrics_export_error');
+  assert.equal(failure?.error_code, 'metrics_export_timeout');
+  assert.equal(failure?.phase, 'export');
+  assert.equal(f.logs.length, 2);
+});
+
+test('an export rejected after the deadline, before its timer runs, is a timeout', { timeout: 2000 }, async t => {
+  useMockClock(t);
+  const f = fixture('export');
+  const invocation = f.handler(TIMER_EVENT);
+  await f.entered.promise;
+
+  t.mock.timers.setTime(Date.now() + METRICS_TIMEOUT_MS + 1);
+  f.completeExport({ code: ExportResultCode.FAILED, error: new Error('Request timed out') });
+  await drainMicrotasks();
+
+  assert.deepEqual(await invocation, EMPTY_QUEUE_RESULT);
+  assert.deepEqual(f.calls, ['export', 'shutdown']);
+  const failure = f.logs.find(log => log.event === 'monium_metrics_export_error');
+  assert.equal(failure?.error_code, 'metrics_export_timeout');
+  assert.equal(failure?.phase, 'export');
+  assert.equal(f.logs.length, 2);
+});
+
+test('cleanup that ends after the deadline, before its timer runs, is a timeout', { timeout: 2000 }, async t => {
+  useMockClock(t);
+  const f = fixture('shutdown');
+  const invocation = f.handler(TIMER_EVENT);
+  await f.entered.promise;
+
+  t.mock.timers.setTime(Date.now() + METRICS_TIMEOUT_MS + 1);
+  f.blocked.resolve();
+  await drainMicrotasks();
+
+  assert.deepEqual(await invocation, EMPTY_QUEUE_RESULT);
+  assert.deepEqual(f.calls, ['export', 'forceFlush', 'shutdown']);
+  const failure = f.logs.find(log => log.event === 'monium_metrics_export_error');
+  assert.equal(failure?.error_code, 'metrics_export_timeout');
+  assert.equal(failure?.phase, 'shutdown');
+  assert.equal(f.logs.length, 2);
+});
+
+test('a force flush that ends after the deadline, before its timer runs, is a timeout', { timeout: 2000 }, async t => {
+  useMockClock(t);
+  const f = fixture('forceFlush');
+  const invocation = f.handler(TIMER_EVENT);
+  await f.entered.promise;
+
+  t.mock.timers.setTime(Date.now() + METRICS_TIMEOUT_MS + 1);
+  f.blocked.resolve();
+  await drainMicrotasks();
+
+  assert.deepEqual(await invocation, EMPTY_QUEUE_RESULT);
+  assert.deepEqual(f.calls, ['export', 'forceFlush', 'shutdown']);
+  const failure = f.logs.find(log => log.event === 'monium_metrics_export_error');
+  assert.equal(failure?.error_code, 'metrics_export_timeout');
+  assert.equal(failure?.phase, 'force_flush');
+  assert.equal(f.logs.length, 2);
+});
+
+// The budget is monotonic: a wall-clock jump during collection is not elapsed time.
+test('a wall-clock jump during the flush does not spend the budget', { timeout: 2000 }, async t => {
+  const collect = MetricReader.prototype.collect;
+  t.mock.method(
+    MetricReader.prototype,
+    'collect',
+    async function (this: MetricReader, options: Parameters<MetricReader['collect']>[0]) {
+      const realNow = Date.now.bind(Date);
+      t.mock.method(Date, 'now', () => realNow() + 2 * 60 * 60 * 1000);
+
+      return collect.call(this, options);
+    },
+  );
+  const f = fixture('none');
+
+  assert.deepEqual(await f.handler(TIMER_EVENT), EMPTY_QUEUE_RESULT);
   assert.deepEqual(f.calls, ['export', 'forceFlush', 'shutdown']);
   assert.deepEqual(
     f.logs.map(log => log.event),

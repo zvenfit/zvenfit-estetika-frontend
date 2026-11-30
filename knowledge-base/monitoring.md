@@ -87,7 +87,9 @@ retry-worker.
 ([задача](https://github.com/zvenfit/zvenfit-estetika-frontend/issues/52)). Прежние
 независимые timeout стадий позволяли зависшему экспорту удерживать функцию дольше
 бюджета. Таймаут логируется как `metrics_export_timeout` с полем `phase`; ошибка
-экспорта не меняет результат приёма заявки или прохода retry-worker.
+экспорта не меняет результат приёма заявки или прохода retry-worker. В отличие от клуба
+бюджет отсчитывается монотонными часами, результат после дедлайна считается таймаутом,
+а экспортёр создаётся до начала бюджета. Подробности — в [`docs/monitoring.md`](../docs/monitoring.md).
 
 Реализация: [`otel-transport.ts`](../functions/telegram-lead/src/observability/otel-transport.ts).
 

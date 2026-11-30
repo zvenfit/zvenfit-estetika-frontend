@@ -1,6 +1,7 @@
 import { ExportResultCode } from '@opentelemetry/core';
 import {
   AggregationTemporality,
+  MetricReader,
   type PushMetricExporter,
   type ResourceMetrics,
 } from '@opentelemetry/sdk-metrics';
@@ -325,11 +326,11 @@ function blockEventLoopFor(ms: number): void {
   }
 }
 
-test('a budget spent before export starts never calls export', async () => {
-  let exportCalls = 0;
+// Building the exporter (the SDK reads TLS files synchronously) happens when
+// the transport is created and is not charged to the flush budget.
+test('a slow exporter construction does not spend the flush budget', async () => {
   const exporter: PushMetricExporter = {
     export(_metrics, callback) {
-      exportCalls += 1;
       callback({ code: ExportResultCode.SUCCESS });
     },
     async forceFlush() {},
@@ -342,7 +343,34 @@ test('a budget spent before export starts never calls export', async () => {
   });
   transport.recordGauge('zvenfit_test_health', 1);
 
-  await assert.rejects(transport.flush(), { code: 'metrics_export_timeout', phase: 'export' });
+  await transport.flush();
+});
+
+test('a budget spent during collection never calls export', async t => {
+  let exportCalls = 0;
+  const exporter: PushMetricExporter = {
+    export(_metrics, callback) {
+      exportCalls += 1;
+      callback({ code: ExportResultCode.SUCCESS });
+    },
+    async forceFlush() {},
+    async shutdown() {},
+  };
+  const collect = MetricReader.prototype.collect;
+  t.mock.method(
+    MetricReader.prototype,
+    'collect',
+    async function (this: MetricReader, options: Parameters<MetricReader['collect']>[0]) {
+      const result = await collect.call(this, options);
+      blockEventLoopFor(60);
+
+      return result;
+    },
+  );
+  const transport = createOtelTransport({ endpoint: 'https://example.test', headers: {}, timeoutMs: 30 }, () => exporter);
+  transport.recordGauge('zvenfit_test_health', 1);
+
+  await assert.rejects(transport.flush(), { code: 'metrics_export_timeout', phase: 'collect' });
   assert.equal(exportCalls, 0);
 });
 

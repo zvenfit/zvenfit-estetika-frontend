@@ -128,7 +128,9 @@ Production-сборка сохраняет эти блоки; development и sta
 
 ```bash
 npm test                 # линтер + функция + мониторинговый контракт + сборка + performance-budget
-npm run test:lead-fn     # strict typecheck + unit + проверка runtime-артефакта
+npm run test:lead-fn     # strict typecheck + unit + проверка runtime-артефакта + HTTP/HTTPS-тесты метрик
+npm run test:lead-fn:offline  # то же без HTTP/HTTPS-тестов: не нужны loopback и openssl
+npm run test:lead-fn:loopback # только HTTP/HTTPS-тесты метрик: слушают 127.0.0.1, нужен `openssl req -addext`
 npm run test:monitoring  # контракт CI/deploy, событий, метрик и алертов
 npm run test:performance # проверка бюджета уже собранного dist/
 npm run test:visual      # сравнение скриншотов Playwright

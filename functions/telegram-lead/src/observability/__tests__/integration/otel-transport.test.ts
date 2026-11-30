@@ -2,7 +2,7 @@ import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-proto';
 import { AggregationTemporality } from '@opentelemetry/sdk-metrics';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import fs, { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import {
   createServer,
   request as httpRequest,
@@ -25,11 +25,27 @@ import type { JsonObject, LoggerLike } from '../../../types';
 
 const TIMEOUT_MS = 500;
 const WATCHDOG_MS = 4000;
+// Six slow reads would exceed the 500 ms budget if any of them ran inside flush().
+const SLOW_READ_MS = 100;
 type Protocol = 'http' | 'https';
 type ExporterFactory = (options: MetricsTransportOptions, signal: AbortSignal) => OTLPMetricExporter;
 let certificates: { key: Buffer; cert: Buffer };
 let certificateDirectory: string;
 let certificatePaths: { key: string; cert: string };
+
+// Host OTLP settings (a CA, client certificate, compression, headers) would
+// change these loopback probes. Clear them for the run and restore afterwards.
+const hostOtlpEnvironment = Object.fromEntries(
+  Object.entries(process.env).filter(([key]) => key.startsWith('OTEL_EXPORTER_OTLP_')),
+);
+before(() => {
+  for (const key of Object.keys(hostOtlpEnvironment)) {
+    delete process.env[key];
+  }
+});
+after(() => {
+  Object.assign(process.env, hostOtlpEnvironment);
+});
 
 before(() => {
   // Ephemeral test-only key; no committed certificate or disabled TLS checks.
@@ -288,8 +304,8 @@ for (const protocol of ['http', 'https'] as const) {
         exporter = new OTLPMetricExporter({
           url: options.endpoint,
           // Fault injection: let the SDK schedule beyond our caller's budget.
-          // Production receives only the remaining budget, but must also guard
-          // late retries independently of the SDK's own deadline calculation.
+          // Production passes the whole budget and relies on the shared
+          // deadline, so late retries must be guarded independently of it.
           timeoutMillis: 2000,
           httpAgentOptions: scheme => {
             factoryCalls += 1;
@@ -411,6 +427,73 @@ for (const [name, env] of [
     assert.deepEqual(clientCertificates, ['localhost']);
   });
 }
+
+// Slow TLS files must not be read inside the flush budget: the transport and
+// the SDK constructor read them when the transport is created.
+test('slow TLS file reads leave the flush within its budget', { timeout: 8000 }, async t => {
+  const variables = {
+    OTEL_EXPORTER_OTLP_METRICS_CERTIFICATE: certificatePaths.cert,
+    OTEL_EXPORTER_OTLP_METRICS_CLIENT_CERTIFICATE: certificatePaths.cert,
+    OTEL_EXPORTER_OTLP_METRICS_CLIENT_KEY: certificatePaths.key,
+  };
+  const previous = Object.fromEntries(Object.keys(variables).map(key => [key, process.env[key]]));
+  Object.assign(process.env, variables);
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+  });
+  const tlsFiles = new Set(Object.values(variables));
+  const reads = { beforeFlush: 0, duringFlush: 0 };
+  let flushing = false;
+  const readFile = fs.readFileSync;
+  t.mock.method(fs, 'readFileSync', (...args: Parameters<typeof fs.readFileSync>) => {
+    if (tlsFiles.has(String(args[0]))) {
+      reads[flushing ? 'duringFlush' : 'beforeFlush'] += 1;
+      const until = Date.now() + SLOW_READ_MS;
+      while (Date.now() < until) {
+        // Simulates a slow synchronous read; the event loop is blocked.
+      }
+    }
+
+    return readFile(...args);
+  });
+  const clientCertificates: (string | undefined)[] = [];
+  const server = createHttpsServer(
+    { ...certificates, ca: certificates.cert, requestCert: true, rejectUnauthorized: true },
+    (request, response) => {
+      clientCertificates.push(
+        (request.socket as import('node:tls').TLSSocket).getPeerCertificate().subject?.CN,
+      );
+      request.resume();
+      response.writeHead(200, { 'content-type': 'application/x-protobuf' });
+      response.end();
+    },
+  );
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+
+  const f = metrics(`https://127.0.0.1:${address.port}/v1/metrics`);
+  flushing = true;
+  const startedAt = Date.now();
+  await bounded(f.metrics.flush());
+  const elapsed = Date.now() - startedAt;
+
+  assert.ok(reads.beforeFlush >= 3, `TLS files read ${reads.beforeFlush} times before flush`);
+  assert.equal(reads.duringFlush, 0);
+  assert.ok(elapsed <= TIMEOUT_MS, `flush took ${elapsed} ms`);
+  assert.equal(f.logs[0]?.event, 'monium_metrics_export_completed');
+  assert.deepEqual(clientCertificates, ['localhost']);
+});
 
 // Every new connection, the first one and each SDK retry, asks the caller first.
 test('the agent consults the deadline guard before each new connection', { timeout: 8000 }, async t => {
