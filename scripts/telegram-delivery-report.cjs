@@ -1,55 +1,126 @@
 'use strict';
 
 // Weekly lead → Telegram delivery report from one read-only YDB snapshot.
-// Input: the result of the query below copied from the YDB console (TSV or CSV with a header).
+// Input: the result of the query below copied from the YDB console (columns aligned with spaces,
+// or TSV), or exported as CSV with a header.
 // Output: aggregates only. No lead IDs, names, phones or payloads are printed.
 //
+// Before running, check YDB_LEADS_TABLE and YDB_TELEGRAM_OUTBOX_TABLE of the function version
+// and replace `leads` and `telegram_outbox` if they are overridden (see docs/monitoring.md).
+// Set the Monday (MSK) of the week in the first line. One statement, so every read uses one snapshot.
+//
+// $week = Date('2026-11-16');
+// $start = CAST($week AS Timestamp) - Interval('PT3H');
+// $end = $start + Interval('P7D');
 // $o = (SELECT notification_id, status, attempts, created_at, delivered_at
 //       FROM telegram_outbox WHERE kind = 'lead_created');
-// SELECT
-//     CurrentUtcTimestamp() AS snapshot_t,
-//     Substring(CAST(COALESCE(l.lead_id, o.notification_id) AS String), 0, 8) AS id8,
-//     l.created_at AS lead_created_at,
-//     o.created_at AS outbox_created_at,
-//     o.status AS status,
-//     o.attempts AS attempts,
-//     o.delivered_at AS delivered_at,
-//     l.lead_id IS NULL AS no_lead,
-//     o.notification_id IS NULL AS no_outbox
-// FROM leads AS l
-// FULL JOIN $o AS o ON l.lead_id = o.notification_id
-// ORDER BY lead_created_at;
+// $rows = (
+//     SELECT
+//         COALESCE(l.lead_id, o.notification_id) AS id,
+//         l.created_at AS lead_created_at,
+//         o.created_at AS outbox_created_at,
+//         o.status AS status,
+//         o.attempts AS attempts,
+//         o.delivered_at AS delivered_at,
+//         l.lead_id IS NULL AS no_lead,
+//         o.notification_id IS NULL AS no_outbox
+//     FROM leads AS l
+//     FULL JOIN $o AS o ON l.lead_id = o.notification_id
+//     WHERE COALESCE(l.created_at, o.created_at) >= $start
+//       AND COALESCE(l.created_at, o.created_at) < $end
+// );
+// $meta = (
+//     SELECT
+//         0 AS sort_key,
+//         'meta' AS row_type,
+//         CurrentUtcTimestamp() AS snapshot_t,
+//         $week AS week_start_msk,
+//         (SELECT COUNT(*) FROM $rows) AS expected_rows,
+//         (SELECT MAX(created_at) FROM leads) AS latest_lead_created_at,
+//         (SELECT MAX(created_at) FROM telegram_outbox) AS latest_outbox_created_at,
+//         (SELECT MAX(delivered_at) FROM telegram_outbox) AS latest_delivered_at
+// );
+// $data = (SELECT 1 AS sort_key, 'lead' AS row_type, CurrentUtcTimestamp() AS snapshot_t, r.* FROM $rows AS r);
+// SELECT * FROM (SELECT * FROM $meta UNION ALL SELECT * FROM $data)
+// ORDER BY sort_key, lead_created_at;
 //
-// Usage: node scripts/telegram-delivery-report.cjs --week 2026-11-16 [--threshold-minutes 10] [--cutoff <ISO>] < snapshot.tsv
+// Usage: node scripts/telegram-delivery-report.cjs [--week 2026-11-16] [--threshold-minutes 10]
+//        [--cutoff 2026-11-23T00:00:00+03:00] < snapshot.tsv
 
-const MSK_OFFSET_MS = 3 * 60 * 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
-const COLUMNS = ['snapshot_t', 'lead_created_at', 'outbox_created_at', 'status', 'attempts', 'delivered_at', 'no_lead', 'no_outbox'];
+const US_PER_MS = 1000;
+const US_PER_SECOND = 1000 * US_PER_MS;
+const US_PER_MINUTE = 60 * US_PER_SECOND;
+const MSK_OFFSET_US = 3 * 60 * US_PER_MINUTE;
+const DAY_US = 24 * 60 * US_PER_MINUTE;
+const DEFAULT_THRESHOLD_MINUTES = '10';
+const LEAD_COLUMNS = ['id', 'lead_created_at', 'outbox_created_at', 'status', 'attempts', 'delivered_at', 'no_lead', 'no_outbox'];
+const META_COLUMNS = ['snapshot_t', 'week_start_msk', 'expected_rows', 'latest_lead_created_at', 'latest_outbox_created_at', 'latest_delivered_at'];
 const OPEN_STATUSES = new Set(['pending', 'sending']);
+
+// RFC 4180 fields: quotes, doubled quotes and separators inside quotes.
+function splitDelimited(line, separator) {
+  const cells = [];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const char = line[i];
+    if (quoted) {
+      if (char === '"' && line[i + 1] === '"') { cell += '"'; i += 1; }
+      else if (char === '"') quoted = false;
+      else cell += char;
+    } else if (char === '"' && cell.trim() === '') { cell = ''; quoted = true; }
+    else if (char === separator) { cells.push(cell); cell = ''; }
+    else cell += char;
+  }
+  if (quoted) throw new Error('unterminated_quote');
+  cells.push(cell);
+  return cells.map(value => value.trim());
+}
 
 function parseTable(text) {
   const lines = text.split(/\r?\n/).filter(line => line.trim() !== '');
   if (lines.length === 0) throw new Error('empty_input');
-  const split = line => (line.includes('\t') ? line.split('\t') : line.includes(',') ? line.split(',') : line.trim().split(/ {2,}/))
-    .map(cell => cell.trim());
+  const separator = lines[0].includes('\t') ? '\t' : lines[0].includes(',') ? ',' : null;
+  const split = line => (separator ? splitDelimited(line, separator) : line.trim().split(/ {2,}/));
   const header = split(lines[0]);
-  const idColumn = header.includes('id') ? 'id' : 'id8';
-  for (const column of [...COLUMNS, idColumn]) {
+  for (const column of ['row_type', ...LEAD_COLUMNS, ...META_COLUMNS]) {
     if (!header.includes(column)) throw new Error(`missing_column_${column}`);
   }
   return lines.slice(1).map(line => {
     const cells = split(line);
     if (cells.length !== header.length) throw new Error('column_count_mismatch');
-    const raw = Object.fromEntries(header.map((column, index) => [column, cells[index] ?? '']));
-    return { ...raw, id: raw[idColumn] };
+    return Object.fromEntries(header.map((column, index) => [column, cells[index]]));
   });
 }
 
-function time(value, field) {
-  if (value === undefined || value === '' || /^null$/i.test(value)) return null;
-  const ms = Date.parse(value);
-  if (!Number.isFinite(ms)) throw new Error(`invalid_time_${field}`);
-  return ms;
+const isNull = value => value === undefined || value === '' || /^null$/i.test(value);
+
+// ISO 8601 with a zone, kept to the microsecond as YDB stores it. Rejects dates
+// that do not exist instead of rolling them over (2026-02-30 is not 2 March).
+const ISO = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?(Z|[+-]\d{2}:\d{2})$/;
+function timeUs(value, field) {
+  if (isNull(value)) return null;
+  const match = ISO.exec(value);
+  if (!match) throw new Error(`invalid_time_${field}`);
+  const [, y, mo, d, h, mi, s, fraction = '', zone] = match;
+  const ms = Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(s));
+  const check = new Date(ms);
+  if (check.getUTCFullYear() !== Number(y) || check.getUTCMonth() !== Number(mo) - 1 || check.getUTCDate() !== Number(d)
+    || check.getUTCHours() !== Number(h) || check.getUTCMinutes() !== Number(mi) || check.getUTCSeconds() !== Number(s)) {
+    throw new Error(`invalid_time_${field}`);
+  }
+  let offsetUs = 0;
+  if (zone !== 'Z') {
+    const [oh, om] = zone.slice(1).split(':').map(Number);
+    if (oh > 23 || om > 59) throw new Error(`invalid_time_${field}`);
+    offsetUs = (zone[0] === '+' ? 1 : -1) * (oh * 60 + om) * US_PER_MINUTE;
+  }
+  return ms * US_PER_MS + Number(fraction.padEnd(6, '0')) - offsetUs;
+}
+
+function isoUs(us) {
+  const ms = Math.floor(us / US_PER_MS);
+  return `${new Date(ms).toISOString().slice(0, 19)}.${String(us - Math.floor(us / US_PER_SECOND) * US_PER_SECOND).padStart(6, '0')}Z`;
 }
 
 function bool(value, field) {
@@ -58,54 +129,105 @@ function bool(value, field) {
   throw new Error(`invalid_bool_${field}`);
 }
 
-function normalize(raw) {
+function count(value, field) {
+  if (!/^\d+$/.test(value ?? '')) throw new Error(`invalid_count_${field}`);
+  return Number(value);
+}
+
+// Decimal minutes to whole microseconds without binary rounding: 4.1 → 246000000.
+function thresholdUs(minutes) {
+  const text = String(minutes).trim();
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(text);
+  if (!match) throw new Error('invalid_threshold');
+  const [, whole, fraction = ''] = match;
+  const scale = 10n ** BigInt(fraction.length);
+  const numerator = (BigInt(whole) * scale + BigInt(fraction || '0')) * BigInt(US_PER_MINUTE);
+  if (numerator % scale !== 0n) throw new Error('invalid_threshold');
+  const us = numerator / scale;
+  if (us <= 0n || us > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('invalid_threshold');
+  return Number(us);
+}
+
+function weekStartUs(week) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(week ?? '')) throw new Error('invalid_week');
+  const day = timeUs(`${week}T00:00:00Z`, 'week');
+  if (new Date(day / US_PER_MS).getUTCDay() !== 1) throw new Error('week_must_start_on_monday');
+  return day - MSK_OFFSET_US;
+}
+
+function normalizeLead(raw) {
+  if (isNull(raw.id)) throw new Error('invalid_id');
   return {
     id: raw.id,
-    snapshot: time(raw.snapshot_t, 'snapshot_t'),
-    createdAt: time(raw.lead_created_at, 'lead_created_at'),
-    outboxCreatedAt: time(raw.outbox_created_at, 'outbox_created_at'),
-    status: /^null$/i.test(raw.status) ? '' : raw.status,
-    attempts: raw.attempts === '' || /^null$/i.test(raw.attempts) ? null : Number(raw.attempts),
-    deliveredAt: time(raw.delivered_at, 'delivered_at'),
+    createdAt: timeUs(raw.lead_created_at, 'lead_created_at'),
+    outboxCreatedAt: timeUs(raw.outbox_created_at, 'outbox_created_at'),
+    status: isNull(raw.status) ? '' : raw.status,
+    attempts: isNull(raw.attempts) ? null : count(raw.attempts, 'attempts'),
+    deliveredAt: timeUs(raw.delivered_at, 'delivered_at'),
     noLead: bool(raw.no_lead, 'no_lead'),
     noOutbox: bool(raw.no_outbox, 'no_outbox'),
   };
 }
 
-function weekStartUtc(week) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(week)) throw new Error('invalid_week');
-  const day = Date.parse(`${week}T00:00:00Z`);
-  if (!Number.isFinite(day) || new Date(day).toISOString().slice(0, 10) !== week) throw new Error('invalid_week');
-  const start = day - MSK_OFFSET_MS;
-  if (new Date(start + MSK_OFFSET_MS).getUTCDay() !== 1) throw new Error('week_must_start_on_monday');
-  return start;
+function normalizeMeta(raw) {
+  const latest = ['latest_lead_created_at', 'latest_outbox_created_at', 'latest_delivered_at']
+    .map(field => timeUs(raw[field], field))
+    .filter(value => value !== null);
+  const snapshot = timeUs(raw.snapshot_t, 'snapshot_t');
+  if (snapshot === null) throw new Error('invalid_time_snapshot_t');
+  // The console prints a Date as midnight UTC: 2026-11-23T00:00:00.000000Z.
+  const week = /^\d{4}-\d{2}-\d{2}T00:00:00(?:\.0+)?Z$/.test(raw.week_start_msk ?? '')
+    ? raw.week_start_msk.slice(0, 10)
+    : raw.week_start_msk;
+  return {
+    snapshot,
+    week,
+    expectedRows: count(raw.expected_rows, 'expected_rows'),
+    latestWrite: latest.length === 0 ? null : Math.max(...latest),
+  };
 }
 
-// Nearest-rank percentile: with three delays p95 is the maximum.
+// Nearest-rank percentile (p95). The median of an even sample averages the two central values.
 function percentile(sorted, p) {
   return sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)];
+}
+function median(sorted) {
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
 function share(numerator, denominator) {
   return denominator === 0 ? null : { numerator, denominator, value: numerator / denominator };
 }
 
-function report(rows, { week, thresholdMs = 10 * 60 * 1000, cutoff } = {}) {
-  const parsed = rows.map(row => (typeof row.snapshot === 'number' ? row : normalize(row)));
-  const snapshots = new Set(parsed.map(row => row.snapshot));
-  if (snapshots.size !== 1) throw new Error('expected_one_snapshot');
-  const [snapshot] = snapshots;
-  const T = cutoff === undefined ? snapshot : cutoff;
-  if (T > snapshot) throw new Error('cutoff_after_snapshot');
-  const start = weekStartUtc(week);
-  const end = start + 7 * DAY_MS;
-  if (T < start) throw new Error('cutoff_before_week');
-  const exact = T === snapshot;
+const seconds = us => Math.round(us / (US_PER_SECOND / 10)) / 10;
 
-  // One record per ID; an identical repeat is ignored, a conflicting one stops the report.
+function report(rows, { week, thresholdMinutes = DEFAULT_THRESHOLD_MINUTES, cutoff } = {}) {
+  const metaRows = rows.filter(row => row.row_type === 'meta');
+  if (metaRows.length !== 1) throw new Error('expected_one_meta_row');
+  const meta = normalizeMeta(metaRows[0]);
+  if (week !== undefined && week !== meta.week) throw new Error('week_mismatch');
+  const D = thresholdUs(thresholdMinutes);
+  const snapshot = meta.snapshot;
+  const T = cutoff === undefined ? snapshot : timeUs(cutoff, 'cutoff');
+  if (T > snapshot) throw new Error('cutoff_after_snapshot');
+  const start = weekStartUs(meta.week);
+  const end = start + 7 * DAY_US;
+  if (T < start) throw new Error('cutoff_before_week');
+  // The console does not expose the read version of the snapshot. Assuming the function and YDB
+  // clocks agree, it lies between the latest write seen in the data and the query clock, so the
+  // report describes the observed snapshot. An earlier cutoff cannot be reconstructed: rows saved
+  // after it are indistinguishable.
+  const historical = T !== snapshot;
+
+  const leadRows = rows.filter(row => row.row_type !== 'meta');
+  if (leadRows.some(row => row.row_type !== 'lead')) throw new Error('unknown_row_type');
+  // Every row carries the query clock, so rows from different runs cannot be mixed.
+  if (leadRows.some(row => timeUs(row.snapshot_t, 'snapshot_t') !== snapshot)) throw new Error('expected_one_snapshot');
+  // One record per full ID; an identical repeat is ignored, a conflicting one stops the report.
   const byId = new Map();
   let duplicatesIgnored = 0;
-  for (const row of parsed) {
+  for (const row of leadRows.map(normalizeLead)) {
     const key = `${row.noLead ? 'outbox' : 'lead'}:${row.id}`;
     const seen = byId.get(key);
     if (!seen) byId.set(key, row);
@@ -113,10 +235,12 @@ function report(rows, { week, thresholdMs = 10 * 60 * 1000, cutoff } = {}) {
     else throw new Error('conflicting_duplicate_id');
   }
   const unique = [...byId.values()];
+  // The console truncates long results; the row count from the same snapshot detects it.
+  if (unique.length !== meta.expectedRows) throw new Error('row_count_mismatch');
 
-  const outboxWithoutLead = unique.filter(row => row.noLead && row.outboxCreatedAt !== null
-    && row.outboxCreatedAt >= start && row.outboxCreatedAt < end && row.outboxCreatedAt <= T).length;
-  const cohort = unique.filter(row => !row.noLead && row.createdAt >= start && row.createdAt < end && row.createdAt <= T);
+  const inWeek = at => at !== null && at >= start && at < end && at <= T;
+  const outboxWithoutLead = unique.filter(row => row.noLead && inWeek(row.outboxCreatedAt)).length;
+  const seen = unique.filter(row => !row.noLead && inWeek(row.createdAt));
 
   const buckets = { delivered: 0, open: 0, failed: 0, no_outbox: 0, unknown_at_cutoff: 0 };
   const delays = [];
@@ -124,69 +248,87 @@ function report(rows, { week, thresholdMs = 10 * 60 * 1000, cutoff } = {}) {
   let mature = 0;
   let onTime = 0;
   let retried = 0;
-  for (const lead of cohort) {
+  for (const lead of seen) {
     const delivered = !lead.noOutbox && lead.deliveredAt !== null && lead.deliveredAt <= T;
     if (lead.attempts !== null && lead.attempts > 1) retried += 1;
     if (lead.noOutbox) buckets.no_outbox += 1;
     else if (delivered) {
       buckets.delivered += 1;
       delays.push(lead.deliveredAt - lead.createdAt);
-    } else if (!exact) buckets.unknown_at_cutoff += 1;
+    } else if (historical) buckets.unknown_at_cutoff += 1;
     else if (OPEN_STATUSES.has(lead.status)) {
       buckets.open += 1;
       openAges.push(T - lead.createdAt);
     } else if (lead.status === 'failed') buckets.failed += 1;
     else buckets.unknown_at_cutoff += 1;
 
-    if (lead.createdAt + thresholdMs <= T) {
+    if (lead.createdAt + D <= T) {
       mature += 1;
-      if (delivered && lead.deliveredAt - lead.createdAt <= thresholdMs) onTime += 1;
+      if (delivered && lead.deliveredAt - lead.createdAt <= D) onTime += 1;
     }
   }
   delays.sort((a, b) => a - b);
-  const seconds = ms => Math.round(ms / 100) / 10;
 
   return {
-    week_start_msk: week,
-    cutoff: new Date(T).toISOString(),
-    snapshot: new Date(snapshot).toISOString(),
+    week_start_msk: meta.week,
+    basis: historical ? 'historical_cutoff' : 'observed_snapshot',
+    cutoff: isoUs(T),
+    snapshot: {
+      query_clock: isoUs(snapshot),
+      latest_write_seen: meta.latestWrite === null ? null : isoUs(meta.latestWrite),
+      // If the clocks agree, rows committed inside this window may be missing from the snapshot.
+      read_version_window_seconds: meta.latestWrite === null ? null : seconds(snapshot - meta.latestWrite),
+      // A write stamped after the query clock means the clocks disagree and the window is not valid.
+      clock_skew_suspected: meta.latestWrite !== null && meta.latestWrite > snapshot,
+    },
     period: T >= end ? 'full' : 'interim',
-    cohort_exact: exact,
-    threshold_minutes: thresholdMs / 60000,
-    leads: cohort.length,
-    duplicates_ignored: duplicatesIgnored,
+    threshold_minutes: D / US_PER_MINUTE,
+    rows: { expected: meta.expectedRows, duplicates_ignored: duplicatesIgnored },
+    // For a historical cutoff the cohort is unknown: `seen` may include leads saved after T.
+    leads: historical ? null : seen.length,
+    leads_seen_created_by_cutoff: seen.length,
     buckets,
     outbox_without_lead: outboxWithoutLead,
-    delivered_by_cutoff: share(buckets.delivered, cohort.length),
-    delivered_within_threshold: share(onTime, mature),
-    young: cohort.length - mature,
+    delivered_by_cutoff: historical ? null : share(buckets.delivered, seen.length),
+    delivered_within_threshold: historical ? null : share(onTime, mature),
+    young: historical ? null : seen.length - mature,
+    // A lead delivered by T was saved before T (lead and outbox are written in one transaction), so
+    // its count is exact and the shares over all visible leads are lower bounds, provided no lead
+    // was deleted after T and the function clock does not lag behind YDB.
+    historical_lower_bounds: historical ? {
+      delivered_by_cutoff: share(buckets.delivered, seen.length),
+      delivered_within_threshold: share(onTime, mature),
+    } : null,
     delivery_seconds: delays.length === 0 ? null : {
       n: delays.length,
-      median: seconds(percentile(delays, 0.5)),
+      median: seconds(median(delays)),
       p95: seconds(percentile(delays, 0.95)),
       max: seconds(delays[delays.length - 1]),
     },
-    open: exact ? {
+    open: historical ? null : {
       n: openAges.length,
       max_age_seconds: openAges.length === 0 ? null : seconds(Math.max(...openAges)),
-      overdue: openAges.filter(age => age > thresholdMs).length,
-    } : null,
-    retried_leads: retried,
+      overdue: openAges.filter(age => age > D).length,
+    },
+    // Attempts are stored without history: retries are those known at the snapshot, even after T.
+    retried_leads: { n: retried, as_of: 'snapshot' },
     recipient_messages: 'unknown',
   };
 }
 
 function args(argv) {
   const options = {};
+  const seenFlags = new Set();
   for (let i = 0; i < argv.length; i += 2) {
     const [flag, value] = [argv[i], argv[i + 1]];
+    if (value === undefined) throw new Error(`missing_value_${flag}`);
+    if (seenFlags.has(flag)) throw new Error(`duplicate_argument_${flag}`);
+    seenFlags.add(flag);
     if (flag === '--week') options.week = value;
-    else if (flag === '--threshold-minutes') options.thresholdMs = Number(value) * 60000;
-    else if (flag === '--cutoff') options.cutoff = time(value, 'cutoff');
+    else if (flag === '--threshold-minutes') options.thresholdMinutes = value;
+    else if (flag === '--cutoff') options.cutoff = value;
     else throw new Error(`unknown_argument_${flag}`);
   }
-  if (!options.week) throw new Error('missing_week');
-  if (options.thresholdMs !== undefined && !(options.thresholdMs > 0)) throw new Error('invalid_threshold');
   return options;
 }
 
@@ -204,4 +346,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseTable, report };
+module.exports = { parseTable, report, thresholdUs, timeUs };
