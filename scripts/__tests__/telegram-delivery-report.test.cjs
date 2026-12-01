@@ -52,7 +52,7 @@ test('club example: one mature on-time delivery and one young pending lead → 1
   assert.deepEqual(pair(r.delivered_by_cutoff), [1, 2]);
   assert.deepEqual(pair(r.delivered_within_threshold), [1, 1]);
   assert.equal(r.young, 1);
-  assert.deepEqual(r.open, { n: 1, max_age_seconds: 300, overdue: 0 });
+  assert.deepEqual(r.open, { n: 1, max_age_seconds: 300, overdue: 0, age_unknown: 0 });
   assert.equal(sum(r.buckets), r.leads);
   assert.equal(r.snapshot.read_version_window_seconds, 300);
 });
@@ -89,8 +89,27 @@ test('a lead saved after a historical cutoff makes its shares unknown; retries a
   assert.equal(r.delivered_within_threshold, null);
   assert.equal(r.open, null);
   assert.equal(r.leads_seen_created_by_cutoff, 2);
-  assert.deepEqual(pair(r.historical_lower_bounds.delivered_by_cutoff), [1, 2]);
+  // The latest write seen (20:59:59) is earlier than T: the read version may precede T.
+  assert.equal(r.historical_lower_bounds, null);
+  assert.equal(r.historical_lower_bounds_unknown, 'snapshot_may_precede_cutoff');
   assert.deepEqual(r.retried_leads, { n: 1, as_of: 'snapshot' });
+});
+
+test('historical lower bounds only when the snapshot is known to contain the cutoff', () => {
+  const T = '2026-11-20T12:00:00.000000Z';
+  const delivered = lead({ created: '2026-11-18T10:00:00.000000Z', delivered: '2026-11-18T10:00:05.000000Z' });
+  // Owner's case: another session saved a mature pending lead before T, the held snapshot misses it.
+  // The latest write seen (18.11) is earlier than T, so the bounds are unknown, not 1/1.
+  const held = report(snap('2026-11-21T12:00:00.000000Z', [delivered]), { week: WEEK, cutoff: T });
+  assert.equal(held.historical_lower_bounds, null);
+  assert.equal(held.historical_lower_bounds_unknown, 'snapshot_may_precede_cutoff');
+  assert.equal(held.delivery_seconds.rows, 'visible_only');
+  // A write at or after T proves the read version is not earlier than T.
+  const later = lead({ created: '2026-11-20T13:00:00.000000Z' });
+  const covered = report(snap('2026-11-21T12:00:00.000000Z', [delivered, later]), { week: WEEK, cutoff: T });
+  assert.deepEqual(pair(covered.historical_lower_bounds.delivered_by_cutoff), [1, 1]);
+  assert.equal(covered.historical_lower_bounds_unknown, null);
+  assert.equal(covered.delivery_seconds.rows, 'snapshot');
 });
 
 test('delivery after the cutoff does not count as delivered by the cutoff', () => {
@@ -112,7 +131,7 @@ test('long delivery, terminal failure and overdue open leads stay in the mature 
   assert.deepEqual(r.buckets, { delivered: 1, open: 1, failed: 1, no_outbox: 0, unknown_at_cutoff: 0 });
   assert.deepEqual(pair(r.delivered_within_threshold), [0, 3]);
   assert.equal(r.delivery_seconds.max, 2700);
-  assert.deepEqual(r.open, { n: 1, max_age_seconds: 7200, overdue: 1 });
+  assert.deepEqual(r.open, { n: 1, max_age_seconds: 7200, overdue: 1, age_unknown: 0 });
   assert.deepEqual(r.retried_leads, { n: 3, as_of: 'snapshot' });
   assert.equal(r.recipient_messages, 'unknown');
 });
@@ -288,4 +307,81 @@ test('out-of-range offsets, sub-microsecond thresholds and repeated flags are re
 test('a write stamped after the query clock flags clock skew', () => {
   const rows = snap('2026-11-20T12:00:00.000000Z', [lead({ created: '2026-11-20T12:00:05.000000Z' })]);
   assert.equal(report(rows, { week: WEEK }).snapshot.clock_skew_suspected, true);
+});
+
+test('row_type shown as base64 by the console stops the report with a clear error', () => {
+  const rows = snap('2026-11-20T12:00:00.000000Z', []).map(row => ({ ...row, row_type: 'bWV0YQ==' }));
+  assert.throws(() => report(rows, { week: WEEK }), /row_type_shown_as_binary/);
+});
+
+test('a visible lead stamped after the query clock stays in the report with an unknown age', () => {
+  const rows = snap('2026-11-20T12:00:00.000000Z', [lead({ created: '2026-11-20T12:00:05.000000Z' })]);
+  const r = report(rows, { week: WEEK });
+  assert.equal(r.rows.expected, 1);
+  assert.equal(r.leads, 1);
+  assert.equal(r.buckets.open, 1);
+  assert.deepEqual(r.open, { n: 1, max_age_seconds: null, overdue: 0, age_unknown: 1 });
+  assert.equal(r.snapshot.read_version_window_seconds, null);
+  assert.equal(r.snapshot.clock_skew_suspected, true);
+});
+
+test('the read-version window keeps sub-second precision', () => {
+  const rows = snap('2026-11-20T12:00:00.040000Z', [lead({ created: '2026-11-20T12:00:00.000000Z' })]);
+  assert.equal(report(rows, { week: WEEK }).snapshot.read_version_window_seconds, 0.04);
+});
+
+test('a delivery stamped before its lead counts as delivered but not in durations or on-time shares', () => {
+  const rows = snap('2026-11-20T12:00:00.000000Z', [
+    lead({ created: '2026-11-20T10:00:00.000000Z', delivered: '2026-11-20T09:59:58.000000Z' }),
+  ]);
+  const r = report(rows, { week: WEEK });
+  assert.equal(r.buckets.delivered, 1);
+  assert.deepEqual(pair(r.delivered_by_cutoff), [1, 1]);
+  assert.equal(r.delivery_seconds, null);
+  assert.equal(r.delivery_duration_unknown, 1);
+  assert.equal(r.delivered_within_threshold, null);
+  assert.equal(r.young, 0);
+  assert.equal(r.snapshot.clock_skew_suspected, true);
+  assert.equal(r.snapshot.read_version_window_seconds, null);
+});
+
+test('a negative delay voids historical lower bounds even when a write after T is seen', () => {
+  const T = '2026-11-20T12:00:00.000000Z';
+  const rows = snap('2026-11-21T12:00:00.000000Z', [
+    lead({ created: '2026-11-18T10:00:00.000000Z', delivered: '2026-11-18T10:00:05.000000Z' }),
+    lead({ created: '2026-11-18T11:00:00.000000Z', delivered: '2026-11-18T10:59:58.000000Z' }),
+    lead({ created: '2026-11-20T13:00:00.000000Z' }),
+  ]);
+  const r = report(rows, { week: WEEK, cutoff: T });
+  assert.equal(r.historical_lower_bounds, null);
+  assert.equal(r.snapshot.clock_skew_suspected, true);
+});
+
+test('a visible sent lead delivered after the query clock counts as delivered', () => {
+  const rows = snap('2026-11-20T12:00:00.000000Z', [
+    lead({ created: '2026-11-20T11:59:00.000000Z', delivered: '2026-11-20T12:00:03.000000Z' }),
+  ]);
+  const r = report(rows, { week: WEEK });
+  assert.deepEqual(pair(r.delivered_by_cutoff), [1, 1]);
+  assert.equal(r.snapshot.clock_skew_suspected, true);
+});
+
+test('a write stamped exactly at T proves coverage; skew voids it', () => {
+  const T = '2026-11-20T12:00:00.000000Z';
+  const delivered = lead({ created: '2026-11-18T10:00:00.000000Z', delivered: '2026-11-18T10:00:05.000000Z' });
+  const atT = lead({ created: T });
+  const covered = report(snap('2026-11-21T12:00:00.000000Z', [delivered, atT]), { week: WEEK, cutoff: T });
+  assert.deepEqual(pair(covered.historical_lower_bounds.delivered_by_cutoff), [1, 2]);
+  const skewed = lead({ created: '2026-11-21T12:00:05.000000Z' });
+  const voided = report(snap('2026-11-21T12:00:00.000000Z', [delivered, atT, skewed]), { week: WEEK, cutoff: T });
+  assert.equal(voided.historical_lower_bounds, null);
+});
+
+test('the SQL template quotes all five table references and types row_type as Utf8', () => {
+  const template = require('node:fs').readFileSync(require.resolve('../telegram-delivery-report.cjs'), 'utf8')
+    .split('\n').filter(line => line.startsWith('//')).join('\n');
+  assert.equal((template.match(/FROM `(leads|telegram_outbox)`/g) ?? []).length, 5);
+  assert.doesNotMatch(template, /FROM (leads|telegram_outbox)\b/);
+  assert.match(template, /'meta'u AS row_type/);
+  assert.match(template, /'lead'u AS row_type/);
 });

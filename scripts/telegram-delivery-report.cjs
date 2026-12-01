@@ -7,13 +7,14 @@
 //
 // Before running, check YDB_LEADS_TABLE and YDB_TELEGRAM_OUTBOX_TABLE of the function version
 // and replace `leads` and `telegram_outbox` if they are overridden (see docs/monitoring.md).
+// Keep the backticks: the function accepts names with '-', which YQL parses only when quoted.
 // Set the Monday (MSK) of the week in the first line. One statement, so every read uses one snapshot.
 //
 // $week = Date('2026-11-16');
 // $start = CAST($week AS Timestamp) - Interval('PT3H');
 // $end = $start + Interval('P7D');
 // $o = (SELECT notification_id, status, attempts, created_at, delivered_at
-//       FROM telegram_outbox WHERE kind = 'lead_created');
+//       FROM `telegram_outbox` WHERE kind = 'lead_created');
 // $rows = (
 //     SELECT
 //         COALESCE(l.lead_id, o.notification_id) AS id,
@@ -24,7 +25,7 @@
 //         o.delivered_at AS delivered_at,
 //         l.lead_id IS NULL AS no_lead,
 //         o.notification_id IS NULL AS no_outbox
-//     FROM leads AS l
+//     FROM `leads` AS l
 //     FULL JOIN $o AS o ON l.lead_id = o.notification_id
 //     WHERE COALESCE(l.created_at, o.created_at) >= $start
 //       AND COALESCE(l.created_at, o.created_at) < $end
@@ -32,15 +33,15 @@
 // $meta = (
 //     SELECT
 //         0 AS sort_key,
-//         'meta' AS row_type,
+//         'meta'u AS row_type,
 //         CurrentUtcTimestamp() AS snapshot_t,
 //         $week AS week_start_msk,
 //         (SELECT COUNT(*) FROM $rows) AS expected_rows,
-//         (SELECT MAX(created_at) FROM leads) AS latest_lead_created_at,
-//         (SELECT MAX(created_at) FROM telegram_outbox) AS latest_outbox_created_at,
-//         (SELECT MAX(delivered_at) FROM telegram_outbox) AS latest_delivered_at
+//         (SELECT MAX(created_at) FROM `leads`) AS latest_lead_created_at,
+//         (SELECT MAX(created_at) FROM `telegram_outbox`) AS latest_outbox_created_at,
+//         (SELECT MAX(delivered_at) FROM `telegram_outbox`) AS latest_delivered_at
 // );
-// $data = (SELECT 1 AS sort_key, 'lead' AS row_type, CurrentUtcTimestamp() AS snapshot_t, r.* FROM $rows AS r);
+// $data = (SELECT 1 AS sort_key, 'lead'u AS row_type, CurrentUtcTimestamp() AS snapshot_t, r.* FROM $rows AS r);
 // SELECT * FROM (SELECT * FROM $meta UNION ALL SELECT * FROM $data)
 // ORDER BY sort_key, lead_created_at;
 //
@@ -201,8 +202,11 @@ function share(numerator, denominator) {
 }
 
 const seconds = us => Math.round(us / (US_PER_SECOND / 10)) / 10;
+const exactSeconds = us => us / US_PER_SECOND;
 
 function report(rows, { week, thresholdMinutes = DEFAULT_THRESHOLD_MINUTES, cutoff } = {}) {
+  // 'meta'/'lead' as base64 means the console showed String columns as binary.
+  if (rows.some(row => row.row_type === 'bWV0YQ==' || row.row_type === 'bGVhZA==')) throw new Error('row_type_shown_as_binary');
   const metaRows = rows.filter(row => row.row_type === 'meta');
   if (metaRows.length !== 1) throw new Error('expected_one_meta_row');
   const meta = normalizeMeta(metaRows[0]);
@@ -238,9 +242,19 @@ function report(rows, { week, thresholdMinutes = DEFAULT_THRESHOLD_MINUTES, cuto
   // The console truncates long results; the row count from the same snapshot detects it.
   if (unique.length !== meta.expectedRows) throw new Error('row_count_mismatch');
 
-  const inWeek = at => at !== null && at >= start && at < end && at <= T;
+  // In the observed snapshot every visible row of the week counts, even one stamped after the
+  // query clock (clock skew). A historical cutoff keeps rows stamped by T only.
+  const inWeek = at => at !== null && at >= start && at < end && (!historical || at <= T);
   const outboxWithoutLead = unique.filter(row => row.noLead && inWeek(row.outboxCreatedAt)).length;
   const seen = unique.filter(row => !row.noLead && inWeek(row.createdAt));
+  const stampedAfterClock = seen.filter(lead => lead.createdAt > snapshot).length;
+  // In the observed snapshot a visible delivery counts even if stamped after the query clock.
+  const isDelivered = lead => !lead.noOutbox && lead.deliveredAt !== null && (!historical || lead.deliveredAt <= T);
+  const deliveredBeforeCreated = seen.filter(lead => isDelivered(lead) && lead.deliveredAt < lead.createdAt).length;
+  const skew = (meta.latestWrite !== null && meta.latestWrite > snapshot) || stampedAfterClock > 0 || deliveredBeforeCreated > 0;
+  // The read version is at least the latest write seen. Only if that write is not earlier than T
+  // does the snapshot contain every row committed before T (clocks agreeing).
+  const coversCutoff = meta.latestWrite !== null && meta.latestWrite >= T && !skew;
 
   const buckets = { delivered: 0, open: 0, failed: 0, no_outbox: 0, unknown_at_cutoff: 0 };
   const delays = [];
@@ -248,23 +262,30 @@ function report(rows, { week, thresholdMinutes = DEFAULT_THRESHOLD_MINUTES, cuto
   let mature = 0;
   let onTime = 0;
   let retried = 0;
+  let delayUnknown = 0;
+  let ageUnknown = 0;
   for (const lead of seen) {
-    const delivered = !lead.noOutbox && lead.deliveredAt !== null && lead.deliveredAt <= T;
+    const delivered = isDelivered(lead);
     if (lead.attempts !== null && lead.attempts > 1) retried += 1;
+    // Delivery stamped before creation (another instance's clock): the delivery counts, its
+    // duration does not, and it is left out of on-time shares and quantiles.
+    const validDelay = delivered && lead.deliveredAt >= lead.createdAt;
     if (lead.noOutbox) buckets.no_outbox += 1;
     else if (delivered) {
       buckets.delivered += 1;
-      delays.push(lead.deliveredAt - lead.createdAt);
+      if (validDelay) delays.push(lead.deliveredAt - lead.createdAt);
+      else delayUnknown += 1;
     } else if (historical) buckets.unknown_at_cutoff += 1;
     else if (OPEN_STATUSES.has(lead.status)) {
       buckets.open += 1;
-      openAges.push(T - lead.createdAt);
+      if (lead.createdAt <= T) openAges.push(T - lead.createdAt);
+      else ageUnknown += 1;
     } else if (lead.status === 'failed') buckets.failed += 1;
     else buckets.unknown_at_cutoff += 1;
 
-    if (lead.createdAt + D <= T) {
+    if (lead.createdAt + D <= T && !(delivered && !validDelay)) {
       mature += 1;
-      if (delivered && lead.deliveredAt - lead.createdAt <= D) onTime += 1;
+      if (validDelay && lead.deliveredAt - lead.createdAt <= D) onTime += 1;
     }
   }
   delays.sort((a, b) => a - b);
@@ -277,9 +298,11 @@ function report(rows, { week, thresholdMinutes = DEFAULT_THRESHOLD_MINUTES, cuto
       query_clock: isoUs(snapshot),
       latest_write_seen: meta.latestWrite === null ? null : isoUs(meta.latestWrite),
       // If the clocks agree, rows committed inside this window may be missing from the snapshot.
-      read_version_window_seconds: meta.latestWrite === null ? null : seconds(snapshot - meta.latestWrite),
-      // A write stamped after the query clock means the clocks disagree and the window is not valid.
-      clock_skew_suspected: meta.latestWrite !== null && meta.latestWrite > snapshot,
+      // Exact to the microsecond; null when the clocks disagree and the window is not valid.
+      read_version_window_seconds: meta.latestWrite === null || skew ? null : exactSeconds(snapshot - meta.latestWrite),
+      // A write stamped after the query clock, or a delivery stamped before its lead, means the
+      // clocks disagree.
+      clock_skew_suspected: skew,
     },
     period: T >= end ? 'full' : 'interim',
     threshold_minutes: D / US_PER_MINUTE,
@@ -291,24 +314,32 @@ function report(rows, { week, thresholdMinutes = DEFAULT_THRESHOLD_MINUTES, cuto
     outbox_without_lead: outboxWithoutLead,
     delivered_by_cutoff: historical ? null : share(buckets.delivered, seen.length),
     delivered_within_threshold: historical ? null : share(onTime, mature),
-    young: historical ? null : seen.length - mature,
+    young: historical ? null : seen.filter(lead => lead.createdAt + D > T).length,
     // A lead delivered by T was saved before T (lead and outbox are written in one transaction), so
     // its count is exact and the shares over all visible leads are lower bounds, provided no lead
-    // was deleted after T and the function clock does not lag behind YDB.
-    historical_lower_bounds: historical ? {
+    // was deleted after T and the clocks of function instances and YDB agree.
+    // Only when the snapshot is known to contain T: if the latest write seen is earlier than T, the
+    // read version may precede T and rows saved before T may be missing.
+    historical_lower_bounds: historical && coversCutoff ? {
       delivered_by_cutoff: share(buckets.delivered, seen.length),
       delivered_within_threshold: share(onTime, mature),
     } : null,
+    historical_lower_bounds_unknown: historical && !coversCutoff ? 'snapshot_may_precede_cutoff' : null,
+    // Durations of the deliveries visible in the snapshot; with a historical cutoff that the
+    // snapshot may not cover they describe visible rows only.
     delivery_seconds: delays.length === 0 ? null : {
+      rows: historical && !coversCutoff ? 'visible_only' : 'snapshot',
       n: delays.length,
       median: seconds(median(delays)),
       p95: seconds(percentile(delays, 0.95)),
       max: seconds(delays[delays.length - 1]),
     },
+    delivery_duration_unknown: delayUnknown,
     open: historical ? null : {
-      n: openAges.length,
+      n: openAges.length + ageUnknown,
       max_age_seconds: openAges.length === 0 ? null : seconds(Math.max(...openAges)),
       overdue: openAges.filter(age => age > D).length,
+      age_unknown: ageUnknown,
     },
     // Attempts are stored without history: retries are those known at the snapshot, even after T.
     retried_leads: { n: retried, as_of: 'snapshot' },
