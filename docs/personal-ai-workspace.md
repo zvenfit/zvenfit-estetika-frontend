@@ -114,7 +114,7 @@ Runner по умолчанию только показывает команды 
 ```bash
 python3 scripts/check.py --list
 python3 scripts/check.py --execute-reviewed <review_digest> --check lint-public
-python3 scripts/check.py --execute-reviewed <review_digest> --allow-writes
+python3 scripts/check.py --execute-reviewed <review_digest> --allow-writes --allow-network
 ```
 
 Build, тесты функции и monitoring/CI-тесты создают локальные артефакты
