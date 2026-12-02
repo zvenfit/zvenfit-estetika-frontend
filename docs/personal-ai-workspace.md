@@ -114,12 +114,16 @@ Runner по умолчанию только показывает команды 
 ```bash
 python3 scripts/check.py --list
 python3 scripts/check.py --execute-reviewed <review_digest> --check lint-public
-python3 scripts/check.py --execute-reviewed <review_digest> --allow-writes
+python3 scripts/check.py --execute-reviewed <review_digest> --allow-writes --allow-network
 ```
 
 Build, тесты функции и monitoring/CI-тесты создают локальные артефакты
 (включая временные Git-репозитории для проверки релизов) и требуют `--allow-writes`.
-Текущий набор не требует сети. Runner фильтрует окружение, но не является
+Внешняя сеть не нужна ни одной проверке. `lead-function-loopback` запускает HTTP/HTTPS-тесты
+экспорта метрик: они открывают порты на `127.0.0.1` и создают временный сертификат через
+`openssl req` с поддержкой `-addext` (OpenSSL 1.1.1+). Поэтому она помечена `requires_network`
+и запускается с `--allow-network` в sandbox, который разрешает loopback. Остальные тесты функции
+входят в `lead-function` и не открывают портов. CI запускает полный набор через `npm run test:lead-fn`. Runner фильтрует окружение, но не является
 sandbox: команды запускаются в отдельном tool/OS sandbox.
 Визуальные Playwright-тесты остаются необязательной локальной проверкой по README.
 CI продолжает использовать собственные workflow.
