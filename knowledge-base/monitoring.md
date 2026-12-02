@@ -79,7 +79,7 @@ exponential backoff `250ms` / `500ms`; постоянные ошибки зав�
 Direct gauge `zvenfit_estetika_retry_worker_heartbeat` остаётся диагностическим, поэтому
 таймаут технического OTLP export больше не может создать ложный критичный сигнал о падении
 retry-worker. Сейчас агрегат пуст: он читает `service="default"`, alert в `Alarm` с
-`No metrics found by selectors`. До восстановления самого alert (см. «Окончание» в проверке
+`No metrics found by selectors`. До восстановления самого alert (см. «Окончание ручного контроля» в проверке
 свежести) предлагается ручная
 [проверка свежести](../docs/monitoring.md#проверка-свежести-retry-worker)
 ([#51](https://github.com/zvenfit/zvenfit-estetika-frontend/issues/51)).
