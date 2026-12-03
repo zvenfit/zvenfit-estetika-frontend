@@ -28,7 +28,7 @@ provider не покрывают полный жизненный цикл эти
 | Function resource | `zvenfit-estetika-telegram-lead` |
 | YDB | `zvenfit-estetika-leads` |
 | Retry trigger | `a1sc2t1ro4alukatrf99` |
-| Raw logs | `cluster="default"`, `service="default"`, desired retention 14 дней; фактическое значение проверяется у общей Cloud Logging group |
+| Raw logs | `cluster="default"`, `service="__serverless-functions__"` (с 24.11.2026; в `service="default"` за 27.10–26.11 записей нет, [#51](https://github.com/zvenfit/zvenfit-estetika-frontend/issues/51)), поля приложения в `meta.json_payload`; desired retention 14 дней, фактическое значение не проверено |
 | Log metric output | `cluster="default"`, `service="logging_aggregates"` |
 | Direct gauges | `cluster="default"`, `service="zvenfit-estetika-frontend"` |
 
@@ -50,9 +50,39 @@ Telegram outbox дополнительно используют безопасн
 https://monium.yandex.cloud/projects/folder__b1ge1e4iopttj79hfdfm/logs
 ```
 
-Базовый фильтр: `application=zvenfit-estetika-frontend`, `environment=production`,
-`service=zvenfit-estetika-telegram-lead`. Для разбора инцидента добавьте `event`, `request_id`,
-`submission_id`, `error_code` или `stack_fingerprint`.
+Логи функции приходят в `service="__serverless-functions__"`: записи приложения с меткой
+`source="user"`. Платформенные START/END/REPORT и ошибки среды выполнения, по наблюдению на функции
+клуба ([zvenfit/zvenfit-frontend#123](https://github.com/zvenfit/zvenfit-frontend/issues/123)),
+приходят с `source="system"`; на функции Estetika это не проверялось.
+Поля приложения (`application`, `environment`, `service`, `event`, `request_id`, `error_code` и
+другие) лежат одной JSON-строкой в `meta.json_payload`, отдельных `meta.*` нет. Имя события
+приходит в `message`. Базовый фильтр:
+
+```text
+{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", resource_id="d4eo2hs99oj4tv1cn0d8"}
+```
+
+`resource_id` здесь — облачный ID production-функции, а не имя из таблицы Taxonomy. Для разбора
+инцидента добавьте `message="<событие>"`, `level`, `source` или подстроку в `meta.json_payload`
+(`=*"…"`), например `request_id` или `error_code`. Подстрока `meta.json_payload=*"zvenfit-estetika"`
+для отбора Estetika не подходит: обе площадки пишут в один проект, а функция трафика клуба пишет
+полный URL просмотра, и переход на сайт клуба с `utm_source=zvenfit-estetika` попадает в выборку
+(локальная проверка владельца, ревью #64 01.12.2026). Для выгрузки логов production — селектор с
+`resource_id` выше. 30.11.2026 на живых записях проверен
+запрос с `message="retry_worker_completed"` и `meta.json_payload=*"zvenfit-estetika"`: в записях
+метка `resource_id="d4eo2hs99oj4tv1cn0d8"`. 01.12.2026 за сутки до 15:17 МСК первые записи селектора
+с этой меткой, `source="user"` и `message="retry_worker_completed"` совпали с подстрокой до
+миллисекунд, гистограммы одинаковые; выдачи целиком не сравнивались.
+
+Log metrics ниже пока читают `service="default"` и `meta.*`, поэтому их агрегаты пусты. Это
+затрагивает десять alerts, построенных на `logging_aggregates`: ошибки хранилища и outbox,
+окончательные сбои Telegram, повторы и медленные операции YDB, блокировки rate limit, аномальный
+объём обращений, повторные сбои чтения очереди, heartbeat retry-worker, внутренние ошибки rate
+limiter и сбои экспорта метрик. Пять других правил от этих агрегатов не зависят: ошибки выполнения
+и ограничения запуска функции и ошибки retry-trigger читают платформенные метрики, заполнение
+хранилища — метрику YDB, рост очереди доставки — прямую метрику worker. Последняя обновляется
+только успешным проходом worker, а при отсутствии данных alert остаётся `OK`, поэтому остановку
+worker он тоже не покажет. См. [проверку свежести](#проверка-свежести-retry-worker).
 
 ## Log metrics
 
@@ -101,7 +131,7 @@ query. Один общий AbortSignal ограничивает получени
 этим механизмом не повторяются. Log heartbeat — основной paging-сигнал активности retry-worker:
 он строится по `retry_worker_completed` и не зависит от direct OTLP exporter. Direct heartbeat
 остаётся диагностическим вторым сигналом для разбора расхождений между Cloud Logging и Monium
-metrics ingestion.
+metrics ingestion. Сейчас log heartbeat пуст, см. [проверку свежести](#проверка-свежести-retry-worker).
 
 `ydb_retry` означает успешное восстановление и содержит безопасные поля последней
 ошибки, приведшей к повтору: `error_type`, `error_code`, `retry_source=sdk|read_fallback`,
@@ -276,7 +306,8 @@ outbox сохраняют `telegram_delivery_retry_error` и критическ�
 delay 3 минуты, `No data = OK`, CRITICAL, Telegram/email. Три прохода в окне,
 не обязательно подряд, дают Alarm; один-два остаются логами. Warning `>2` при
 целочисленном count достигается одновременно с Alarm. Полная остановка дополнительно
-покрывается log heartbeat (`5m`, delay `3m`, `No data = ALARM`). Backlog с `No data = OK`
+покрывается log heartbeat (`5m`, delay `3m`, `No data = ALARM`); сейчас его агрегат пуст, см.
+[проверку свежести](#проверка-свежести-retry-worker). Backlog с `No data = OK`
 не заменяет эти сигналы, если health невозможно прочитать.
 
 Deferred-result успешен на уровне платформы: восстановление ожидается на следующем
@@ -313,7 +344,9 @@ https://monium.yandex.cloud/projects/folder__b1ge1e4iopttj79hfdfm/dashboards/zve
 Он содержит:
 
 1. полноширинную строку **Быстрый доступ к логам**: канонические `INFO за час` и `ERROR за час`
-   links с готовой Estetika taxonomy и диапазоном `now-1h` → `now`;
+   links с готовой Estetika taxonomy и диапазоном `now-1h` → `now`. Ссылки ведут на
+   `service="default"` и `meta.*`, поэтому сейчас выборка пустая; рабочие селекторы — в
+   разделе [Taxonomy и источники](#taxonomy-и-источники);
 2. полноширинную памятку **Как читать дашборд** с порядком разбора потока
    Cloud Function → YDB/outbox → Telegram → retry-worker;
 3. компактный `alertList` с явным allowlist полных ID всех Estetika alerts; legacy-поля
@@ -363,6 +396,161 @@ Exit code `0` означает совпадение, `1` — drift, `2` — не
 display names, selectors, thresholds, delay/no-data, labels, channels, policy и dashboard. При
 расхождении `notificationChannels.recipient` фактический email/chat identity заменяется на
 `[redacted]` и не попадает в терминал или CI-log.
+
+## Проверка свежести retry-worker
+
+Retry-worker вызывается таймер-триггером `zvenfit-estetika-telegram-retry`
+(`a1sc2t1ro4alukatrf99`) примерно раз в минуту, досылает уведомления из outbox в Telegram и пишет
+`retry_worker_completed`. По замыслу остановку ловит alert `zfe_retry_worker_heartbeat`
+(«ZvenFit Estetika · Retry-worker: нет активности», `No data = Alarm`). Его агрегат
+`zvenfit_estetika_retry_worker_log_heartbeat_1m` читает `service="default"` и `meta.*`, поэтому
+alert в `Alarm` с `No metrics found by selectors` и настоящую остановку не отличает. До
+восстановления alert (см. [«Окончание ручного контроля»](#окончание-ручного-контроля)) свежесть
+предлагается проверять вручную. Ответственный и частота согласуются в
+[#51](https://github.com/zvenfit/zvenfit-estetika-frontend/issues/51); предложение — владелец
+monitoring, раз в сутки. Суточная проверка находит только длительную остановку, короткие пропуски
+таймера видны лишь задним числом по логам.
+
+### Что смотреть
+
+1. **Таймер.** Консоль: Cloud Functions → Триггеры → `zvenfit-estetika-telegram-retry` →
+   Мониторинг, окно не больше часа. Норма: статус Active, Read events около `1/60 ≈ 0.017/с` без
+   провалов до нуля, на графиках ошибок вызова и DLQ — «Нет данных». События триггера — единственный
+   сигнал, который не даёт резерв.
+2. **Логи worker.** Raw logs за последний час:
+
+   ```text
+   {project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", resource_id="d4eo2hs99oj4tv1cn0d8", source="user", message="retry_worker_completed"}
+   ```
+
+   `resource_id` — облачный ID production-функции. Записи идут примерно раз в минуту, в отдельной
+   минуте записи может не быть. Если функцию пересоздадут, обновить `resource_id` здесь и
+   `LEAD_FUNCTION_ID` в `.github/workflows/telegram-delivery-backup.yml`.
+3. **Прямой heartbeat.** Metrics explorer:
+
+   ```text
+   {project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="zvenfit-estetika-frontend", name="zvenfit_estetika_retry_worker_heartbeat", application="zvenfit-estetika-frontend", environment="production", component="zvenfit-estetika-telegram-lead", resource_id="zvenfit-estetika-telegram-lead"}
+   ```
+
+   Норма — значение `1` около раза в минуту, отдельные пустые минуты бывают.
+4. **Очередь в YDB.** Поля очереди в логах и direct gauge обновляются только успешным проходом
+   worker, при остановке они устаревают. Консоль: Managed Service for YDB →
+   `zvenfit-estetika-leads` → редактор запросов (нужен доступ на чтение). Имя таблицы — значение
+   `YDB_TELEGRAM_OUTBOX_TABLE` production-функции, по умолчанию `telegram_outbox`; другое имя
+   подставить внутри обратных кавычек. Запрос только читает:
+
+   ```sql
+   SELECT notification_id, status, attempts, last_error, created_at, due_at
+   FROM `telegram_outbox` VIEW idx_telegram_outbox_status_created
+   WHERE status = 'pending'u OR status = 'sending'u
+   ORDER BY created_at
+   LIMIT 100;
+   ```
+
+   Пустой результат — ждущих уведомлений нет. Время с суффиксом `Z` — UTC (МСК = UTC+3). Для
+   `pending` поле `due_at` — момент, с которого worker может забрать запись: время создания или
+   время повтора после ошибки (через 1, 5, 15, 60, затем каждые 360 минут). Для `sending` — окончание
+   lease (2 минуты после захвата).
+5. **Резерв.** Последний запуск по расписанию — по `event=schedule`, ручной запуск в общем списке
+   его скрывает:
+
+   ```bash
+   gh run list --repo zvenfit/zvenfit-estetika-frontend --workflow telegram-delivery-backup.yml \
+     --branch main --event schedule --limit 1 --json createdAt,conclusion
+   ```
+
+   Отдельно — время последнего выполненного шага `Retry delivery and check queue health`, включая
+   ручные запуски (страница запуска в Actions).
+6. **Мьюты и уведомления.** Monium → Mutes: нет ли активного мьюта на alerts Estetika.
+
+### Как понять, что произошло
+
+- **Логи пропали, прямой heartbeat свежий** — worker прочитал очередь. Проверить путь логов и
+  селектор п. 2.
+- **Пропали оба сигнала** — сверить события триггера (п. 1) и очередь (п. 4). Нет событий триггера —
+  остановка таймера, см. [«Ожидающие уведомления»](#ожидающие-уведомления-при-остановке). Если
+  события есть, триггер срабатывает. Завершение прохода пока не подтверждено. Искать в логах функции
+  `retry_worker_deferred` и записи `level="ERROR"` (селектор п. 2 без `message` и `source`).
+- Таймер и резерв вызывают один обработчик, логи и heartbeat от них не различаются. Если источник
+  вызова определить нельзя, записать «источник неизвестен». Длительность остановки считается от
+  последнего события триггера: успешный запуск резерва её не сбрасывает.
+
+### Ожидающие уведомления при остановке
+
+Предложение, согласует владелец.
+
+- При подтверждённой остановке проверять очередь (п. 4) не реже раза в 10 минут. Через 30 минут от
+  последнего события триггера — проверить статус платформы и обратиться в поддержку Yandex Cloud с
+  окном пропуска и ID триггера.
+- Если у записей наступил срок повтора (`pending` с `due_at` в прошлом) или истёк lease (`sending`
+  с `due_at` в прошлом), запустить `Telegram delivery backup` вручную: **Run workflow** на ветке
+  `main`. Один запуск берёт не больше `TELEGRAM_RETRY_BATCH_SIZE` записей (сейчас 5).
+  Записи со сроком повтора в будущем резерв не заберёт; новые уведомления за это время могут
+  появиться, поэтому проверка повторяется по 10-минутному ритму.
+- Продолжать, пока очередь продвигается. Если те же записи остаются с тем же `last_error`,
+  перезапуски не помогут: разобрать причину по логам функции и передать владельцу.
+- После досылки сверить исход именно тех записей, что ждали:
+
+  ```sql
+  SELECT notification_id, status, attempts, last_error, delivered_at
+  FROM `telegram_outbox`
+  WHERE notification_id IN ('<id>'u, '<id>'u);
+  ```
+
+  `sent` — доставлено. `failed` — автоматические повторы закончились, но это не значит, что
+  сообщение не пришло: Telegram мог принять его, а подтверждение не сохранилось. Перед ручной
+  отправкой сверить чат и передать владельцу.
+- Если ответ функции потерян (`worker_unavailable`), а Telegram уже принял сообщение, повторная
+  отправка может дать второе сообщение
+  ([контракт доставки](decisions/003-immediate-and-independent-delivery.md)). Учитывать это перед
+  ручным запуском.
+- Тот же порядок — если workflow резерва активен, а его шаг доставки давно не выполнялся.
+
+### Пропущенный и упавший запуск резерва
+
+Cron резерва — каждые 5 минут, но GitHub запускает его с задержками в часы (замеры — в
+[#51](https://github.com/zvenfit/zvenfit-estetika-frontend/issues/51)). Резерв — дополнительное
+покрытие отдельных запусков, а не непрерывный мониторинг.
+
+- **Пропущенный запуск.**
+  - Срок обнаружения: автоматически не обнаруживается. Предлагаемый порог — нет запусков по
+    расписанию дольше суток (п. 5); при суточной проверке это замечают через 24–48 часов после
+    последнего запуска.
+  - Фактический получатель: никто.
+  - Действие: проверить, что workflow включён:
+    `gh api repos/zvenfit/zvenfit-estetika-frontend/actions/workflows/telegram-delivery-backup.yml --jq .state`
+    (`active`). В публичном репозитории GitHub отключает расписание после 60 дней без активности.
+    Если отключён — включить и запустить вручную; письма о сбоях по расписанию после этого
+    приходят тому, кто включил. Если `active`, а запусков нет — проверить очередь (п. 4) и при
+    необходимости досылать по [«Ожидающим уведомлениям»](#ожидающие-уведомления-при-остановке).
+  - Предел покрытия: пока запуска нет, резерв не досылает очередь.
+- **Упавший запуск.**
+  - Срок обнаружения: письмо GitHub по завершении запуска.
+  - Фактический получатель ([правила GitHub](https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs)),
+    если у него включены уведомления Actions: о запуске по расписанию — создателю workflow или
+    тому, кто позже менял cron; после повторного включения — тому, кто включил; о ручном запуске —
+    тому, кто его запустил. Сейчас это владелец monitoring: письма о сбоях 19.11 и 20.11.2026
+    пришли ему ([#51](https://github.com/zvenfit/zvenfit-estetika-frontend/issues/51)).
+  - Действие: причина — в `::error::` лога запуска. При ошибке OIDC/IAM (`oidc_*`, `iam_*`) запустить
+    повторно; при повторе ошибки — проверить федерацию и права сервисного аккаунта. При
+    `delivery_needs_attention`, `worker_unavailable` или `worker_http_*` — проверить очередь (п. 4)
+    и действовать по [«Ожидающим уведомлениям»](#ожидающие-уведомления-при-остановке).
+  - Предел покрытия: письмо описывает только этот запуск. Успешный запуск не подтверждает, что все
+    уведомления доставлены: при записях на повторе, которые он не брал (созданных не больше 900 с
+    назад), и при прежних `failed` он не падает.
+
+### Окончание ручного контроля
+
+Ручной контроль снимается после ремонта агрегата и alert, когда:
+
+- по селектору самого alert `zfe_retry_worker_heartbeat` (агрегат
+  `zvenfit_estetika_retry_worker_log_heartbeat_1m` или его замена) идут свежие production-точки;
+- alert перешёл в `OK`;
+- мьюта на нём нет, уведомление по согласованному каналу приходит;
+- штатный таймер отдельно подтверждён событиями триггера (п. 1).
+
+Замеры и разбор ноябрьских запусков — в
+[#51](https://github.com/zvenfit/zvenfit-estetika-frontend/issues/51).
 
 ## Безопасная проверка
 

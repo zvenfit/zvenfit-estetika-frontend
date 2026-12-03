@@ -507,10 +507,12 @@ TLS-проверка сверяет имя хоста и цепочку дове
 CDN. Три обхода дают выборку ответов из одной точки наблюдения.
 
 Ответственному за расписание нужно включить email для ошибок GitHub Actions.
-GitHub адресует уведомление пользователю, который последним изменил выражение `cron`.
+GitHub адресует уведомление создателю workflow, а если выражение `cron` потом менял другой
+пользователь — ему; после отключения и повторного включения расписания — тому, кто его включил
+([правила GitHub](https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs)).
 В публичном репозитории после 60 дней без активности расписание автоматически отключается.
 Чтобы возобновить проверки, откройте **Actions → Site health → Enable workflow** и выполните
-ручной запуск. [Правила GitHub для расписаний](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
+ручной запуск. Письмо о сбое ручного запуска получит тот, кто его запустил. [Правила GitHub для расписаний](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
 
 ## 5. Настройка GitHub
 
