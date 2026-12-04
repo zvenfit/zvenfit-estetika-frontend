@@ -60,8 +60,9 @@ direct OTLP path, поэтому он использует независимы�
 Managed `functions_errors` имеет тип `DGAUGE`. Для сигнала «был хотя бы один упавший
 invocation» используется `max` за 5 минут с порогами `>0` / `>0.5`, а не `sum`:
 один platform error продолжает давать `Alarm`, но несколько поставленных точек одной
-ошибки не выглядят как несколько независимых Request ID. Точное число invocation
-восстанавливается по системным Cloud Function logs.
+ошибки не выглядят как несколько независимых Request ID. Число invocation можно оценить по
+системным Cloud Function logs, но 01.12.2026 системные `REPORT` пришли не для всех вызовов (на
+функции клуба), поэтому оценка неполная.
 
 YDB client-preparation failures дополнительно фиксируют `initialization_attempts`.
 Это отдельный счётчик от `retry_attempts`, который относится к read-only
@@ -77,24 +78,23 @@ exponential backoff `250ms` / `500ms`; постоянные ошибки зав�
 `zvenfit_estetika_retry_worker_log_heartbeat_1m` по событию `retry_worker_completed`.
 Direct gauge `zvenfit_estetika_retry_worker_heartbeat` остаётся диагностическим, поэтому
 таймаут технического OTLP export больше не может создать ложный критичный сигнал о падении
-retry-worker.
+retry-worker. Сейчас агрегат пуст: он читает `service="default"`, alert в `Alarm` с
+`No metrics found by selectors`. До восстановления самого alert (см. «Окончание ручного контроля» в проверке
+свежести) предлагается ручная
+[проверка свежести](../docs/monitoring.md#проверка-свежести-retry-worker)
+([#51](https://github.com/zvenfit/zvenfit-estetika-frontend/issues/51)).
 
 ## OTLP lifecycle timeout
 
-Collect, export, force flush и shutdown — последовательные стадии, поэтому один
-общий deadline создавал ложный `metrics_flush_timeout`, когда каждая стадия сама
-укладывалась в допустимое время.
-
-Принятое решение:
-
-- каждая стадия получает независимый timeout; default — 5 секунд, допустимый
-  диапазон конфигурации `100–5000` мс;
-- зависший force flush возвращает `metrics_force_flush_timeout`;
-- зависший exporter shutdown возвращает `metrics_shutdown_timeout`;
-- callback export очищает собственный timer при любом исходе;
-- успешный flush логирует `monium_metrics_export_completed` с `duration_ms`;
-- ошибка экспорта логируется как warning с `outcome`, `duration_ms`, безопасными
-  `error_type` и `error_code`, но не меняет результат приёма уже сохранённой заявки.
+С ноября 2026 года collect, export, force flush и shutdown укладываются в один общий
+бюджет (default 5 с, диапазон `100–5000` мс), как в клубе после
+[zvenfit-frontend#78](https://github.com/zvenfit/zvenfit-frontend/pull/78)
+([задача](https://github.com/zvenfit/zvenfit-estetika-frontend/issues/52)). Прежние
+независимые timeout стадий позволяли зависшему экспорту удерживать функцию дольше
+бюджета. Таймаут логируется как `metrics_export_timeout` с полем `phase`; ошибка
+экспорта не меняет результат приёма заявки или прохода retry-worker. В отличие от клуба
+бюджет отсчитывается монотонными часами, результат после дедлайна считается таймаутом,
+а экспортёр создаётся до начала бюджета. Подробности — в [`docs/monitoring.md`](../docs/monitoring.md).
 
 Реализация: [`otel-transport.ts`](../functions/telegram-lead/src/observability/otel-transport.ts).
 

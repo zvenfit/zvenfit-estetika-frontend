@@ -11,6 +11,8 @@
     "lint:public": "eslint \"public/js/**/*.js\" \"scripts/build-static.cjs\" \"scripts/check-performance-budget.cjs\" \"mock-server.js\" --no-error-on-unmatched-pattern",
     "lint:function": "npm run typecheck --prefix functions/telegram-lead",
     "test:lead-fn": "npm test --prefix functions/telegram-lead",
+    "test:lead-fn:offline": "npm run test:offline --prefix functions/telegram-lead",
+    "test:lead-fn:loopback": "npm run test:metrics-http --prefix functions/telegram-lead",
     "test:unit": "npm run test:lead-fn",
     "test:build": "node scripts/test-build.cjs",
     "test:performance": "node scripts/check-performance-budget.cjs",
