@@ -2,7 +2,7 @@ import { readQueue } from './queue-read';
 import { runReadOnlyYdbOperation } from './read-operation';
 import { prepareAndObserveYdbOperation } from '../observability/ydb';
 import type { ClaimedTelegramNotification } from '../domain/telegram-notification';
-import type { Utm } from '../domain/shared';
+import { TRACKED_UTM_PARAMS, type Utm } from '../domain/shared';
 import { createYdbClient } from './client';
 import { queryTimeoutMs } from './config';
 
@@ -115,6 +115,24 @@ export function jsonObject(value: unknown): Record<string, unknown> {
   }
 }
 
+function readNotificationUtm(value: unknown): Utm {
+  const input = typeof value === 'string' ? jsonObject(value) : value;
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return {};
+  }
+
+  const fields = input as Record<string, unknown>;
+  const utm: Utm = {};
+  for (const key of TRACKED_UTM_PARAMS) {
+    const field = stringValue(fields[key]);
+    if (field.trim()) {
+      utm[key] = field;
+    }
+  }
+
+  return utm;
+}
+
 export function rowToClaimedNotification(row: SqlRow): ClaimedTelegramNotification {
   const payload = jsonObject(row.payload_json);
   const kind = stringValue(row.kind);
@@ -123,7 +141,7 @@ export function rowToClaimedNotification(row: SqlRow): ClaimedTelegramNotificati
     aggregateId: stringValue(row.aggregate_id),
     createdAt: dateValue(row.created_at),
     phone: stringValue(payload.phone),
-    utm: jsonObject(payload.utm) as Utm,
+    utm: readNotificationUtm(payload.utm),
     attempts: Number(row.attempts || 0),
   };
   if (kind === 'lead_created') {
