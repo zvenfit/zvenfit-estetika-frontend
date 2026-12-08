@@ -336,7 +336,7 @@ Deferred-result успешен на уровне платформы: восст�
 Следующий шаг — сверить live metric/alert, dashboard и каналы, затем проверить
 естественные события worker. Повторный деплой функции сам по себе этот пробел не закрывает.
 
-Desired state содержит 10 log metrics и 15 alerts. Сначала создать deferred metric/alert
+На 27.09 desired state содержал 10 log metrics и 15 alerts. Сначала создать deferred metric/alert
 и включить его в 15-ID dashboard allowlist, проверить каналы и selectors. Затем
 развернуть функцию и подтвердить успешные heartbeat, gauges и восстановление worker.
 Сверить live INFO/email/no-repeat у retry/slow alerts. До внедрения новый event metric

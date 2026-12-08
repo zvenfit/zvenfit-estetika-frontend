@@ -163,7 +163,7 @@ Desired retention общей Cloud Logging group — 14 дней, чтобы н�
 типизированный deferred-result worker. В desired state три deferred-прохода
 за 10 минут дают критический сигнал; успешные retries и slow query получают
 только email без повторов.
-Desired state теперь содержит 10 log metrics и 15 alerts с изолированным allowlist.
+Desired state содержит 11 log metrics (с #53 — `_v2_1m`) и 15 alerts с изолированным allowlist.
 Успешный log heartbeat не публикуется при deferred, неизвестные ошибки сохраняют
 runtime-покрытие. Границы решения — [ADR-001](../docs/decisions/001-queue-read-recovery.md).
 Runtime-код `93fdf51` развёрнут 26 сентября; 27 сентября подтверждены успешные

@@ -156,7 +156,7 @@ Adapter переводит в deferred только доказанные вре�
 сохраняется в памяти, безопасная диагностика — в `prior_error`. Для текущего
 budget error trace предыдущей попытки не подставляется как текущая фаза.
 
-Desired state содержит 10 log metrics и 15 alerts; добавлены deferred count/alert
+Desired state после #72 содержал 10 log metrics и 15 alerts; добавлены deferred count/alert
 и полный ID в изолированный dashboard allowlist. Retry/slow alerts — INFO, email,
 без повторов. Storage coverage уже включало `telegram_delivery_retry_error`.
 Upstream session aggregates, staging wiring и lead-specific storage не переносились.
