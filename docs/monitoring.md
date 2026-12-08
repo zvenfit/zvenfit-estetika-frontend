@@ -1,7 +1,7 @@
 # Monitoring and alerts
 
 Машиночитаемый desired state находится в
-[`scripts/monitoring.config.json`](../scripts/monitoring.config.json). Он описывает десять log
+[`scripts/monitoring.config.json`](../scripts/monitoring.config.json). Он описывает одиннадцать log
 metrics, пятнадцать alerts, два notification channels и компактный production dashboard. Эти
 ресурсы относятся только к Estetika и не используют функции, YDB или бакеты `zvenfit-frontend`.
 
@@ -74,15 +74,17 @@ https://monium.yandex.cloud/projects/folder__b1ge1e4iopttj79hfdfm/logs
 с этой меткой, `source="user"` и `message="retry_worker_completed"` совпали с подстрокой до
 миллисекунд, гистограммы одинаковые; выдачи целиком не сравнивались.
 
-Log metrics ниже пока читают `service="default"` и `meta.*`, поэтому их агрегаты пусты. Это
-затрагивает десять alerts, построенных на `logging_aggregates`: ошибки хранилища и outbox,
-окончательные сбои Telegram, повторы и медленные операции YDB, блокировки rate limit, аномальный
-объём обращений, повторные сбои чтения очереди, heartbeat retry-worker, внутренние ошибки rate
-limiter и сбои экспорта метрик. Пять других правил от этих агрегатов не зависят: ошибки выполнения
+Log metrics ниже, кроме `zvenfit_estetika_retry_worker_log_heartbeat_v2_1m`, пока читают
+`service="default"` и `meta.*`, поэтому их агрегаты пусты. Это затрагивает девять alerts,
+построенных на `logging_aggregates`: ошибки хранилища и outbox, окончательные сбои Telegram,
+повторы и медленные операции YDB, блокировки rate limit, аномальный объём обращений, повторные
+сбои чтения очереди, внутренние ошибки rate limiter и сбои экспорта метрик. Heartbeat
+retry-worker читает `zvenfit_estetika_retry_worker_log_heartbeat_v2_1m` по записям функции в
+`__serverless-functions__`. Пять других правил от этих агрегатов не зависят: ошибки выполнения
 и ограничения запуска функции и ошибки retry-trigger читают платформенные метрики, заполнение
 хранилища — метрику YDB, рост очереди доставки — прямую метрику worker. Последняя обновляется
 только успешным проходом worker, а при отсутствии данных alert остаётся `OK`, поэтому остановку
-worker он тоже не покажет. См. [проверку свежести](#проверка-свежести-retry-worker).
+worker он не покажет. См. [проверку свежести](#проверка-свежести-retry-worker).
 
 ## Log metrics
 
@@ -101,8 +103,19 @@ worker он тоже не покажет. См. [проверку свежест
 | `zvenfit_estetika_rate_limited_5m` | `submission_blocked`, `meta.reason=rate_limit` | 5m |
 | `zvenfit_estetika_submissions_5m` | `submission_persisted`, group by `meta.form_type` | 5m |
 | `zvenfit_estetika_retry_worker_deferred_1m` | `retry_worker_deferred`, временный отказ чтения очереди | 1m |
-| `zvenfit_estetika_retry_worker_log_heartbeat_1m` | `retry_worker_completed`, реальные timer logs | 1m |
+| `zvenfit_estetika_retry_worker_log_heartbeat_1m` | `retry_worker_completed` через `service="default"` и `meta.*`; пуст, хранится до конца приёмки [#53](https://github.com/zvenfit/zvenfit-estetika-frontend/issues/53), затем удаляется отдельным изменением, если на него не останется ссылок | 1m |
+| `zvenfit_estetika_retry_worker_log_heartbeat_v2_1m` | `retry_worker_completed` в `__serverless-functions__`, `source="user"`, `resource_id` production-функции, без группировки | 1m |
 | `zvenfit_estetika_monium_metrics_failures_5m` | ошибки init/config/export direct metrics | 5m |
+
+Как читать heartbeat `zvenfit_estetika_retry_worker_log_heartbeat_v2_1m`:
+- одиночные пустые минуты и значение `2` (два прохода в минуте) безвредны: alert берёт `max`, а
+  `No data` наступает только при пустом окне;
+- Alarm при свежем прямом heartbeat — вероятна потеря строк логов, а не остановка: для Alarm хватает
+  5 пустых по логам минут подряд (02.12.2026 12:30–15:00 МСК такое окно дало бы 4 ложных Alarm, см.
+  [#36](https://github.com/zvenfit/zvenfit-estetika-frontend/issues/36#issuecomment-7379506352)); при остановке пропадают
+  оба сигнала;
+- резервный workflow вызывает ту же функцию, поэтому его запуск даёт точку и может временно перевести
+  alert в `OK` при вставшем таймере; события таймера проверяй отдельно (Read events триггера).
 
 `telegram_delivery_retry_scheduled`, `ydb_operation_completed` и `ydb_operation_failed` остаются
 диагностическими log-only событиями. `ydb_operation_completed` содержит полную длительность,
@@ -129,9 +142,10 @@ query. Один общий AbortSignal ограничивает получени
 только в пределах общего бюджета и при отсутствии постоянного протокольного кода.
 Запись заявки, события согласия рассылки и transactional outbox, claim/mark уведомления
 этим механизмом не повторяются. Log heartbeat — основной paging-сигнал активности retry-worker:
-он строится по `retry_worker_completed` и не зависит от direct OTLP exporter. Direct heartbeat
-остаётся диагностическим вторым сигналом для разбора расхождений между Cloud Logging и Monium
-metrics ingestion. Сейчас log heartbeat пуст, см. [проверку свежести](#проверка-свежести-retry-worker).
+он строится по записям `retry_worker_completed` в логах функции
+(`zvenfit_estetika_retry_worker_log_heartbeat_v2_1m`) и не зависит от direct OTLP exporter.
+Direct heartbeat остаётся диагностическим вторым сигналом для разбора расхождений между доставкой
+логов и Monium metrics ingestion, см. [проверку свежести](#проверка-свежести-retry-worker).
 
 `ydb_retry` означает успешное восстановление и содержит безопасные поля последней
 ошибки, приведшей к повтору: `error_type`, `error_code`, `retry_source=sdk|read_fallback`,
@@ -256,7 +270,7 @@ alert уровня `Info`: он отправляет одно email-уведом
 | `zvenfit_estetika_rate_limit_health` | log count fail-open ошибок | `>0` / `>2` | OK |
 | `zfe_monium_metrics_failures` | сумма 5m log count сбоев exporter за 30m; email only, no repeat | `>2` / `>5` | OK |
 | `zfe_retry_worker_deferred` | sum отложенных проходов за 10m | `>2` / `>2.5` | OK |
-| `zfe_retry_worker_heartbeat` | log aggregate `retry_worker_completed`, max | `<0.9` / `<0.5` | ALARM |
+| `zfe_retry_worker_heartbeat` | log aggregate `zvenfit_estetika_retry_worker_log_heartbeat_v2_1m`, max | `<0.9` / `<0.5` | ALARM |
 | `zvenfit_estetika_telegram_backlog` | direct oldest pending age | `>600` / `>1800` | OK |
 | `zfe_function_runtime_errors` | Cloud Functions `functions_errors` | `>0` / `>0.5` | OK |
 | `zvenfit_estetika_function_throttles` | Cloud Functions `functions_throttles` | `>0` / `>0.5` | OK |
@@ -306,7 +320,7 @@ outbox сохраняют `telegram_delivery_retry_error` и критическ�
 delay 3 минуты, `No data = OK`, CRITICAL, Telegram/email. Три прохода в окне,
 не обязательно подряд, дают Alarm; один-два остаются логами. Warning `>2` при
 целочисленном count достигается одновременно с Alarm. Полная остановка дополнительно
-покрывается log heartbeat (`5m`, delay `3m`, `No data = ALARM`); сейчас его агрегат пуст, см.
+покрывается log heartbeat (`5m`, delay `3m`, `No data = ALARM`), см.
 [проверку свежести](#проверка-свежести-retry-worker). Backlog с `No data = OK`
 не заменяет эти сигналы, если health невозможно прочитать.
 
@@ -322,7 +336,7 @@ Deferred-result успешен на уровне платформы: восст�
 Следующий шаг — сверить live metric/alert, dashboard и каналы, затем проверить
 естественные события worker. Повторный деплой функции сам по себе этот пробел не закрывает.
 
-Desired state содержит 10 log metrics и 15 alerts. Сначала создать deferred metric/alert
+На 27.09 desired state содержал 10 log metrics и 15 alerts. Сначала создать deferred metric/alert
 и включить его в 15-ID dashboard allowlist, проверить каналы и selectors. Затем
 развернуть функцию и подтвердить успешные heartbeat, gauges и восстановление worker.
 Сверить live INFO/email/no-repeat у retry/slow alerts. До внедрения новый event metric
@@ -395,17 +409,24 @@ npm run check:monitoring-drift -- --snapshot /path/to/monium-live.json
 Exit code `0` означает совпадение, `1` — drift, `2` — неверный input. Проверяются IDs,
 display names, selectors, thresholds, delay/no-data, labels, channels, policy и dashboard. При
 расхождении `notificationChannels.recipient` фактический email/chat identity заменяется на
-`[redacted]` и не попадает в терминал или CI-log.
+`[redacted]` и не попадает в терминал или CI-log. Для агрегата по записям функции в
+`__serverless-functions__` (`zvenfit_estetika_retry_worker_log_heartbeat_v2_1m`) в снимке указывай
+`sourceType: "serverless-functions-log"`, `events: ["retry_worker_completed"]` (событие берётся
+из `message`, а не из `meta.event`), `selector` дословно из консоли (порядок меток важен) и
+`groupBy: []`.
 
 ## Проверка свежести retry-worker
 
 Retry-worker вызывается таймер-триггером `zvenfit-estetika-telegram-retry`
 (`a1sc2t1ro4alukatrf99`) примерно раз в минуту, досылает уведомления из outbox в Telegram и пишет
 `retry_worker_completed`. По замыслу остановку ловит alert `zfe_retry_worker_heartbeat`
-(«ZvenFit Estetika · Retry-worker: нет активности», `No data = Alarm`). Его агрегат
-`zvenfit_estetika_retry_worker_log_heartbeat_1m` читает `service="default"` и `meta.*`, поэтому
-alert в `Alarm` с `No metrics found by selectors` и настоящую остановку не отличает. До
-восстановления alert (см. [«Окончание ручного контроля»](#окончание-ручного-контроля)) свежесть
+(«ZvenFit Estetika · Retry-worker: нет активности», `No data = Alarm`). До
+[#53](https://github.com/zvenfit/zvenfit-estetika-frontend/issues/53) его агрегат
+`zvenfit_estetika_retry_worker_log_heartbeat_1m` читал `service="default"` и `meta.*`, поэтому
+alert стоял в `Alarm` с `No metrics found by selectors` и настоящую остановку не отличал. В
+[#53](https://github.com/zvenfit/zvenfit-estetika-frontend/issues/53) alert переключён на агрегат
+`zvenfit_estetika_retry_worker_log_heartbeat_v2_1m`, который считает записи функции в `__serverless-functions__`.
+До подтверждения восстановления alert (см. [«Окончание ручного контроля»](#окончание-ручного-контроля)) свежесть
 предлагается проверять вручную. Ответственный и частота согласуются в
 [#51](https://github.com/zvenfit/zvenfit-estetika-frontend/issues/51); предложение — владелец
 monitoring, раз в сутки. Суточная проверка находит только длительную остановку, короткие пропуски
@@ -424,8 +445,11 @@ monitoring, раз в сутки. Суточная проверка находи
    ```
 
    `resource_id` — облачный ID production-функции. Записи идут примерно раз в минуту, в отдельной
-   минуте записи может не быть. Если функцию пересоздадут, обновить `resource_id` здесь и
-   `LEAD_FUNCTION_ID` в `.github/workflows/telegram-delivery-backup.yml`.
+   минуте записи может не быть. Если функцию пересоздадут, обновить `resource_id` здесь и в базовом
+   фильтре раздела [«Taxonomy и источники»](#taxonomy-и-источники), `LEAD_FUNCTION_ID` в
+   `.github/workflows/telegram-delivery-backup.yml` и селектор агрегата
+   `zvenfit_estetika_retry_worker_log_heartbeat_v2_1m` (консоль, `scripts/monitoring.config.json`,
+   `scripts/__tests__/monitoring-config.test.cjs`), иначе alert уйдёт в Alarm.
 3. **Прямой heartbeat.** Metrics explorer:
 
    ```text
@@ -541,13 +565,19 @@ Cron резерва — каждые 5 минут, но GitHub запускае�
 
 ### Окончание ручного контроля
 
-Ручной контроль снимается после ремонта агрегата и alert, когда:
+Ручной контроль снимается после переключения alert на `_v2_1m`, когда:
 
 - по селектору самого alert `zfe_retry_worker_heartbeat` (агрегат
-  `zvenfit_estetika_retry_worker_log_heartbeat_1m` или его замена) идут свежие production-точки;
+  `zvenfit_estetika_retry_worker_log_heartbeat_v2_1m`) идут свежие production-точки;
 - alert перешёл в `OK`;
 - мьюта на нём нет, уведомление по согласованному каналу приходит;
 - штатный таймер отдельно подтверждён событиями триггера (п. 1).
+
+Переключение 08.12.2026: в 18:34 МСК alert перешёл из `Alarm` в `OK` под мьютом; поминутная
+сверка окна и состояние до правки — в
+[#53](https://github.com/zvenfit/zvenfit-estetika-frontend/issues/53#issuecomment-7523065319).
+Остальные три условия на 08.12 выполнены; не выполнено условие про мьют и уведомление: мьют до
+11.12.2026 00:00 МСК, уведомление о восстановлении не проверено, ручной контроль продолжается.
 
 Замеры и разбор ноябрьских запусков — в
 [#51](https://github.com/zvenfit/zvenfit-estetika-frontend/issues/51).

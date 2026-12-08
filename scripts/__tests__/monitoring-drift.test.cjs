@@ -28,7 +28,7 @@ const ROOT = path.resolve(__dirname, '../..');
 test('normalizes Estetika monitoring resources into a stable read-only contract', () => {
   const normalized = normalizeMonitoringState(config);
 
-  assert.equal(normalized.logMetrics.length, 10);
+  assert.equal(normalized.logMetrics.length, 11);
   assert.equal(normalized.alerts.length, 15);
   assert.equal(normalized.notificationChannels.length, 2);
   assert.equal(normalized.dashboard.title, 'ZvenFit Estetika · production');

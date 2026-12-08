@@ -140,8 +140,8 @@
     },
     "logPipelineHeartbeat": {
       "title": "Поставка логов: heartbeat retry-worker",
-      "source": "zvenfit_estetika_retry_worker_log_heartbeat_1m",
-      "query": "series_sum({project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"logging_aggregates\", name=\"zvenfit_estetika_retry_worker_log_heartbeat_1m\"})",
+      "source": "zvenfit_estetika_retry_worker_log_heartbeat_v2_1m",
+      "query": "series_sum({project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"logging_aggregates\", name=\"zvenfit_estetika_retry_worker_log_heartbeat_v2_1m\"})",
       "visualization": "chart",
       "pagingAlert": true
     },
@@ -313,6 +313,17 @@
       "synthetic": false
     },
     {
+      "id": "zvenfit_estetika_retry_worker_log_heartbeat_v2_1m",
+      "displayName": "ZvenFit Estetika · Retry-worker: поставка событий (тест v2)",
+      "events": ["retry_worker_completed"],
+      "sourceType": "serverless-functions-log",
+      "selector": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"__serverless-functions__\", source=\"user\", message=\"retry_worker_completed\", resource_id=\"d4eo2hs99oj4tv1cn0d8\"}",
+      "aggregation": "count",
+      "window": "1m",
+      "groupBy": [],
+      "synthetic": false
+    },
+    {
       "id": "zvenfit_estetika_monium_metrics_failures_5m",
       "displayName": "ZvenFit Estetika · Monium: сбои экспорта метрик",
       "events": ["monium_metrics_export_error", "monium_metrics_init_error", "monium_metrics_misconfigured"],
@@ -444,8 +455,8 @@
     {
       "id": "zfe_retry_worker_heartbeat",
       "displayName": "ZvenFit Estetika · Retry-worker: нет активности",
-      "metricId": "zvenfit_estetika_retry_worker_log_heartbeat_1m",
-      "metricSelector": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"logging_aggregates\", name=\"zvenfit_estetika_retry_worker_log_heartbeat_1m\", meta.application=\"zvenfit-estetika-frontend\", meta.environment=\"production\", meta.service=\"zvenfit-estetika-telegram-lead\"}",
+      "metricId": "zvenfit_estetika_retry_worker_log_heartbeat_v2_1m",
+      "metricSelector": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"logging_aggregates\", name=\"zvenfit_estetika_retry_worker_log_heartbeat_v2_1m\"}",
       "aggregation": "max",
       "operator": "<",
       "warning": 0.9,
