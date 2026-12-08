@@ -96,7 +96,6 @@ test('count-sensitive and caught events use true log aggregates', () => {
     ['zvenfit_estetika_rate_limited', 'zvenfit_estetika_rate_limited_5m', '3m'],
     ['zvenfit_estetika_submission_volume', 'zvenfit_estetika_submissions_5m', '3m'],
     ['zfe_retry_worker_deferred', 'zvenfit_estetika_retry_worker_deferred_1m', '3m'],
-    ['zfe_retry_worker_heartbeat', 'zvenfit_estetika_retry_worker_log_heartbeat_1m', '3m'],
     ['zvenfit_estetika_rate_limit_health', 'zvenfit_estetika_rate_limit_errors_5m', '3m'],
     ['zfe_monium_metrics_failures', 'zvenfit_estetika_monium_metrics_failures_5m', '5m'],
   ];
@@ -283,7 +282,7 @@ test('retry health uses the independent log heartbeat and keeps direct gauges di
       noData: heartbeat.noData,
     },
     {
-      metricId: 'zvenfit_estetika_retry_worker_log_heartbeat_1m',
+      metricId: 'zvenfit_estetika_retry_worker_log_heartbeat_v2_1m',
       aggregation: 'max',
       operator: '<',
       warning: 0.9,
@@ -292,8 +291,18 @@ test('retry health uses the independent log heartbeat and keeps direct gauges di
       noData: 'ALARM',
     },
   );
-  assert.match(heartbeat.metricSelector, /service="logging_aggregates"/);
-  assert.match(heartbeat.metricSelector, /name="zvenfit_estetika_retry_worker_log_heartbeat_1m"/);
+  assert.equal(
+    heartbeat.metricSelector,
+    '{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="logging_aggregates", name="zvenfit_estetika_retry_worker_log_heartbeat_v2_1m"}',
+  );
+  assert.doesNotMatch(heartbeat.metricSelector, /meta\./);
+  assert.equal(heartbeat.window, '5m');
+  assert.deepEqual(heartbeat.labels, {
+    application: 'zvenfit-estetika-frontend',
+    environment: 'production',
+    service: 'zvenfit-estetika-telegram-lead',
+    resource_id: 'zvenfit-estetika-telegram-lead',
+  });
   assert.deepEqual(
     { warning: backlog.warning, alarm: backlog.alarm, aggregation: backlog.aggregation },
     { warning: 600, alarm: 1800, aggregation: 'last' },
@@ -310,6 +319,25 @@ test('retry health uses the independent log heartbeat and keeps direct gauges di
     aggregation: 'count',
     window: '1m',
     groupBy: ['meta.application', 'meta.environment', 'meta.service', 'resource_id'],
+    synthetic: false,
+  });
+
+  // Platform log route verified in zvenfit-frontend#119: records live in
+  // __serverless-functions__ without meta.* labels, so the aggregate isolates the
+  // site and environment by the production project and Estetika's function ID.
+  const platformHeartbeat = config.logMetrics.find(
+    item => item.id === 'zvenfit_estetika_retry_worker_log_heartbeat_v2_1m',
+  );
+  assert.deepEqual(platformHeartbeat, {
+    id: 'zvenfit_estetika_retry_worker_log_heartbeat_v2_1m',
+    displayName: 'ZvenFit Estetika · Retry-worker: поставка событий (тест v2)',
+    events: ['retry_worker_completed'],
+    sourceType: 'serverless-functions-log',
+    selector:
+      '{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", source="user", message="retry_worker_completed", resource_id="d4eo2hs99oj4tv1cn0d8"}',
+    aggregation: 'count',
+    window: '1m',
+    groupBy: [],
     synthetic: false,
   });
 });
@@ -380,7 +408,16 @@ test('dashboard contains the compact Estetika operational view', () => {
   assert.match(config.dashboard.submissionVolume.query, /^series_sum\("meta\.form_type",/);
   assert.equal(
     config.dashboard.logPipelineHeartbeat.source,
-    'zvenfit_estetika_retry_worker_log_heartbeat_1m',
+    'zvenfit_estetika_retry_worker_log_heartbeat_v2_1m',
+  );
+  const heartbeatWidget = dashboard.widgets.find(
+    item => item.multiSourceChart?.title === config.dashboard.logPipelineHeartbeat.title,
+  );
+  assert.equal(heartbeatWidget.multiSourceChart.targets[0].query, config.dashboard.logPipelineHeartbeat.query);
+  assert.match(config.dashboard.logPipelineHeartbeat.query, /service="logging_aggregates"/);
+  assert.match(
+    config.dashboard.logPipelineHeartbeat.query,
+    /name="zvenfit_estetika_retry_worker_log_heartbeat_v2_1m"/,
   );
   assert.equal(config.dashboard.logPipelineHeartbeat.pagingAlert, true);
   assert.match(config.dashboard.ydbQueryHealth.metricSelector, /ydb_retries_5m/);

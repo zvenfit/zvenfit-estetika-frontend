@@ -1039,7 +1039,7 @@
         "targets": [
           {
             "dataSourceId": "53c99022-5cdd-45c8-945a-b38ad4555803",
-            "query": "series_sum({project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"logging_aggregates\", name=\"zvenfit_estetika_retry_worker_log_heartbeat_1m\"})",
+            "query": "series_sum({project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"logging_aggregates\", name=\"zvenfit_estetika_retry_worker_log_heartbeat_v2_1m\"})",
             "textMode": true,
             "hidden": false,
             "name": "A",
