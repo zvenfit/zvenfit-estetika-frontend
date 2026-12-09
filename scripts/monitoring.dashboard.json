@@ -51,11 +51,13 @@
         "groupMultiAlert": true,
         "allLabelsGrouping": false,
         "projectId": "folder__b1ge1e4iopttj79hfdfm",
+        "widgetScope": "projectId",
         "orderByStatus": "ASC",
         "orderBy": "orderByStatus",
         "manualLayout": false,
         "_manualLayout": "manualLayout"
-      }
+      },
+      "widget": "alertList"
     },
     {
       "links": [],
@@ -120,7 +122,11 @@
           "title": "",
           "showLabels": true,
           "tilesSettings": null,
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -132,7 +138,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "de3ec534-4ca1-4169-b0ff-66576cc74aa3"
+              "id": "78de61c9-e231-40b4-b582-5985a6e1360b"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -147,7 +153,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -214,7 +221,11 @@
           "title": "",
           "showLabels": true,
           "tilesSettings": null,
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -226,7 +237,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "4eb78527-6e19-466f-b874-caac20ee54a1"
+              "id": "862f70d7-8b80-4fbd-94c2-b36064c7a7a4"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -241,7 +252,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -308,7 +320,11 @@
           "title": "",
           "showLabels": true,
           "tilesSettings": null,
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -320,7 +336,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "9b17604c-b2b6-436f-9719-2b55ba1d774d"
+              "id": "22e75152-f511-49fc-a5e3-1babab4a3d37"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -335,7 +351,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -406,9 +423,14 @@
             "sortField": "VALUE",
             "showTitle": false,
             "showValue": true,
-            "showSparkline": false
+            "showSparkline": false,
+            "textAlignment": null
           },
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -420,7 +442,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "a16146a8-ed0a-4cac-926a-2ce29afa6c0e"
+              "id": "90f1a585-db66-48ba-852a-fb3e898a98df"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -435,7 +457,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -502,7 +525,11 @@
           "title": "",
           "showLabels": true,
           "tilesSettings": null,
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -514,7 +541,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "48a99e88-68f8-4caa-a2b5-a07c88b5aec8"
+              "id": "c12a808e-07f9-4fd0-9369-328746328f09"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -529,7 +556,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -596,7 +624,11 @@
           "title": "",
           "showLabels": false,
           "tilesSettings": null,
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -608,7 +640,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "5a92be09-9cf4-402d-be83-1585c798abf4"
+              "id": "1044b6fd-24fc-420f-b42f-90a53e5db8b9"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -623,7 +655,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -698,7 +731,11 @@
           "title": "",
           "showLabels": false,
           "tilesSettings": null,
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -710,7 +747,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "96a39dfc-b93e-4388-a74c-875f73f52bfc"
+              "id": "21891247-2243-4dee-b4e6-6fd8643db8af"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -725,7 +762,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -792,7 +830,11 @@
           "title": "",
           "showLabels": true,
           "tilesSettings": null,
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -804,7 +846,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "67aad6d6-aada-437c-bc7a-e040bb795d89"
+              "id": "e024cca7-0a28-4991-8a1f-e2a868b2f9e8"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -819,7 +861,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -894,7 +937,11 @@
           "title": "",
           "showLabels": false,
           "tilesSettings": null,
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -906,7 +953,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "22dd5ddf-0eff-45d8-bae2-2ae7ef82fcfb"
+              "id": "cbbb9a99-d026-4749-82ed-1f8cc0ab9c80"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -921,7 +968,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -996,7 +1044,11 @@
           "title": "",
           "showLabels": true,
           "tilesSettings": null,
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -1008,7 +1060,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "107f09ca-e850-4e1f-8397-518619ec92f7"
+              "id": "617b1079-46e7-40c7-a5d0-885b1d42324b"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1023,7 +1075,8 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
@@ -1090,7 +1143,11 @@
           "title": "",
           "showLabels": false,
           "tilesSettings": null,
-          "hidePartialData": false
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
         "nameHidingSettings": null,
         "description": "",
@@ -1102,7 +1159,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "6278f61f-0148-491e-96f8-b7d4964f0f1a"
+              "id": "2f9b3dce-8342-4bcd-9843-d46c527f13d1"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1117,11 +1174,13 @@
             "columnsCount": 0
           },
           "view": "list"
-        }
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     },
     {
+      "links": [],
       "position": {
         "x": "0",
         "y": "60",
@@ -1129,66 +1188,99 @@
         "h": "8"
       },
       "multiSourceChart": {
-        "id": "6ca9c86d-18c6-48bb-9453-93a7cc05d405",
+        "targets": [
+          {
+            "dataSourceId": "1d5848ca-c43b-4bdd-9f83-b508e96699e8",
+            "query": "series_sum({project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"logging_aggregates\", name=\"zvenfit_estetika_monium_metrics_failures_5m\", meta.application=\"zvenfit-estetika-frontend\", meta.environment=\"production\", meta.service=\"zvenfit-estetika-telegram-lead\"})",
+            "textMode": true,
+            "hidden": false,
+            "name": "A",
+            "type": "monitoring"
+          }
+        ],
         "dataSources": [
           {
             "id": "1d5848ca-c43b-4bdd-9f83-b508e96699e8",
-            "type": "monitoring",
             "downsampling": {
               "gridAggregation": "GRID_AGGREGATION_UNSPECIFIED",
               "gapFilling": "GAP_FILLING_UNSPECIFIED"
-            }
-          }
-        ],
-        "targets": [
-          {
-            "query": "series_sum({project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"logging_aggregates\", name=\"zvenfit_estetika_monium_metrics_failures_5m\", meta.application=\"zvenfit-estetika-frontend\", meta.environment=\"production\", meta.service=\"zvenfit-estetika-telegram-lead\"})",
-            "hidden": false,
-            "name": "A",
-            "textMode": true,
-            "type": "monitoring",
-            "dataSourceId": "1d5848ca-c43b-4bdd-9f83-b508e96699e8",
-            "growDown": false
+            },
+            "type": "monitoring"
           }
         ],
         "seriesOverrides": [],
+        "overlays": [],
+        "id": "6ca9c86d-18c6-48bb-9453-93a7cc05d405",
         "visualizationSettings": {
           "type": "VISUALIZATION_TYPE_UNSPECIFIED",
+          "normalize": false,
           "interpolate": "INTERPOLATE_UNSPECIFIED",
+          "aggregation": "SERIES_AGGREGATION_UNSPECIFIED",
+          "colorSchemeSettings": {
+            "automatic": {},
+            "scheme": "automatic"
+          },
+          "heatmapSettings": null,
           "yaxisSettings": {
             "left": {
-              "type": "YAXIS_TYPE_LINEAR"
+              "type": "YAXIS_TYPE_LINEAR",
+              "title": "",
+              "min": "",
+              "max": "",
+              "unitFormat": "UNIT_FORMAT_UNSPECIFIED",
+              "precision": null
             },
             "right": {
-              "type": "YAXIS_TYPE_LINEAR"
+              "type": "YAXIS_TYPE_LINEAR",
+              "title": "",
+              "min": "",
+              "max": "",
+              "unitFormat": "UNIT_FORMAT_UNSPECIFIED",
+              "precision": null
             }
           },
-          "colorSchemeSettings": {
-            "automatic": {}
-          }
+          "title": "",
+          "showLabels": false,
+          "tilesSettings": null,
+          "hidePartialData": false,
+          "barChartSettings": null,
+          "fill": "FILL_UNSPECIFIED",
+          "fillOpacity": null,
+          "tableSettings": null
         },
+        "nameHidingSettings": null,
+        "description": "",
+        "title": "Monium: сбои экспорта метрик",
+        "displayLegend": false,
+        "freeze": "FREEZE_DURATION_UNSPECIFIED",
+        "repeat": null,
         "thresholds": {
           "items": [
             {
               "color": "#92db00",
-              "id": "2e132ab9-df5c-49a7-93c9-ae26f86f0c78"
+              "id": "fec6c915-44ea-49fa-a764-c5fb400b4f79"
             }
           ],
           "showMode": "CONSTANT_LINE"
         },
-        "title": "Monium: сбои экспорта метрик",
+        "eventSources": null,
         "legendSettings": {
+          "sortRules": [],
           "position": "POSITION_BOTTOM",
+          "truncate": "TRUNCATE_END",
+          "size": null,
           "list": {
             "columnsCount": 0
           },
-          "truncate": "TRUNCATE_END"
-        }
+          "view": "list"
+        },
+        "titleVisibility": "TITLE_VISIBILITY_UNSPECIFIED"
       },
       "widget": "multiSourceChart"
     }
   ],
   "links": [],
   "overlays": [],
+  "annotationsSettings": null,
   "presetItems": []
 }

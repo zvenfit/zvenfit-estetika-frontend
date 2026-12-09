@@ -363,9 +363,8 @@ https://monium.yandex.cloud/projects/folder__b1ge1e4iopttj79hfdfm/dashboards/zve
    разделе [Taxonomy и источники](#taxonomy-и-источники);
 2. полноширинную памятку **Как читать дашборд** с порядком разбора потока
    Cloud Function → YDB/outbox → Telegram → retry-worker;
-3. компактный `alertList` с явным allowlist полных ID всех Estetika alerts; legacy-поля
-   `widgetScope: "projectId"` и внешний `widget: "alertList"` не используются, потому что
-   с ними Monium игнорировал прикладной selector и смешивал alerts shared project;
+3. компактный `alertList` с явным allowlist полных ID всех Estetika alerts (критерий, правка и
+   проверка — [Статусная зона](#статусная-зона));
 4. ошибки и ограничения запуска единственной Cloud Function;
 5. p95 длительности функции и диагностический direct retry heartbeat;
 6. ошибки хранения/outbox и окончательные сбои Telegram;
@@ -383,18 +382,89 @@ alert — нормальное состояние.
 Dashboard намеренно не содержит Fitbase, расписание, traffic-function, CDN основного сайта или
 бакеты `zvenfit-frontend`. Точные queries и selectors хранятся в конфиге.
 
+### Статусная зона
+
+Критерий: на рабочей панели в «Состоянии production» показаны все production-алерты Эстетики
+и только они, на одной странице (`pageSize` 100); `groupMultiAlert: true`, как у основного
+сайта (мультиалертов у Эстетики сейчас нет). Набор задаёт фильтр `id` виджета вместе с
+`labels.application`, `labels.environment` и `labels.service`; тест сверяет набор ID с `alerts` в
+`scripts/monitoring.config.json` как множество. Статус плитки (`OK`, `Alarm`, заглушена) для
+критерия не важен. 09.12 на панели: 15 плиток «ZvenFit Estetika · …», легенда «15».
+
+Когда в конфиге меняется состав ID (alert добавлен, удалён или заменён другим `id`), в той же
+ветке меняются фильтр `id` в `scripts/monitoring.dashboard.json`, строка таблицы
+[Alerts](#alerts), число alerts (сейчас 15) в `scripts/__tests__/monitoring-config.test.cjs` и
+`scripts/__tests__/monitoring-drift.test.cjs`, а для нового log aggregate — ещё число
+`logMetrics` (сейчас 11) в `monitoring-drift.test.cjs`. Числа прописью меняются там же:
+вступление этого файла, [Taxonomy и источники](#taxonomy-и-источники),
+[Provisioning и drift](#provisioning-и-drift) и `knowledge-base/monitoring.md`. Метки
+`application`, `environment` и `service` у alert — как в фильтре виджета, иначе плитки не будет
+и с ID в фильтре; тест сверяет их с конфигом. Панель правят, когда alert уже создан в Monium с
+ID `<project>_<alert id>`, иначе плитки не будет. Ветку сливают после п. 5. Если меняется только
+`displayName`, фильтр прежний: правка панели не нужна, по п. 4 проверяется название плитки.
+
+JSON из редактора содержит `alertList.widgetScope: "projectId"` и внешний `widget: "alertList"`.
+По разбору 22.08
+([Alert-list isolation](../knowledge-base/monitoring.md#alert-list-isolation-in-the-shared-monium-project))
+с ними Monium игнорировал прикладной selector, когда фильтра `id` ещё не было. 08.12 и 09.12 с
+обоими полями и фильтром `id` статусная зона показывала только алерты Эстетики. Поэтому
+проверяется результат на панели, а не наличие полей; тест допускает их, если они согласованы с
+виджетом.
+
+Правка — в редакторе **Настройки → JSON** рабочей панели:
+
+1. Скопировать JSON из редактора как есть и сохранить для отката (`p1.json`). После
+   `git fetch origin` сравнить с файлом из `main` без ID порогов — Monium их меняет (09.12 JSON
+   отличался от сохранённого 08.12 только двенадцатью ID порогов):
+
+   ```bash
+   f='del(.widgets[].multiSourceChart?.thresholds?.items[]?.id)'
+   diff <(jq -S "$f" p1.json) <(git show origin/main:scripts/monitoring.dashboard.json | jq -S "$f")
+   ```
+
+   Ожидаемый вывод — пустой. Любое отличие — не править, diff — в PR этой правки: иначе оно
+   молча попадёт в Git с JSON п. 5.
+2. В редакторе изменить только строку `selectors` виджета `alertList`: добавить или убрать
+   полный ID `<project>_<alert id>` в фильтре `id`. Git-версию целиком для этой правки не
+   вставлять: 08.12 вставка подготовленного файла дала во встроенном diff ещё ID порогов и
+   `titleVisibility`.
+3. **Встроенный diff** — ровно одна изменённая строка, затем **Применить** и **Сохранить**
+   (дискета на панели): 07.12 правка панели основного сайта сохранилась только после неё.
+   Больше одной строки — не применять, закрыть редактор.
+4. Перезагрузить рабочую панель: проверяется сохранённая версия, а не черновик после
+   **Применить**. В «Состоянии production» выписать ожидаемые ID из конфига и открывать
+   плитки по одной. ID в адресе страницы алерта (`…/alerts/<project>_<alert id>/view`)
+   вычеркнуть из списка, название сверить с его `displayName` («ZvenFit Estetika · …»). ID,
+   которого нет в списке или который уже вычеркнут, и остаток в списке после последней плитки
+   — правка не принята, откат. Префикса мало: ID Эстетики начинаются с `zfe_` и
+   `zvenfit_estetika_`, ID основного сайта — с `zvenfit_`.
+5. Повторно скопировать JSON (`p2.json`) и сравнить с `p1.json` той же командой
+   (`diff <(jq -S "$f" p1.json) <(jq -S "$f" p2.json)`): ожидаема только строка `selectors`. Иное
+   отличие — не коммитить, diff — в PR правки; если п. 4 пройден, панель не
+   откатывать. Затем JSON как есть → `scripts/monitoring.dashboard.json`, проверка на секреты и
+   персональные данные, `npm run test:monitoring`.
+
+Откат — тем же способом: вернуть строку `selectors` из `p1.json` (во встроенном diff одна
+строка), **Применить**, **Сохранить**, проверка п. 4 по списку ID из этой строки, а не из
+текущего конфига: если в конфиге уже новый alert, после отката его плитки не будет. Ветку с
+новым ID не сливать; если слита — вернуть конфиг, фильтр, строку таблицы и числа в тестах. Если
+и после отката п. 4 не пройден — восстановить `p1.json` целиком по п. 4
+[Provisioning и drift](#provisioning-и-drift) и написать в PR правки.
+
 ## Provisioning и drift
 
 После первого успешного deploy вручную создайте/обновите ресурсы в таком порядке:
 
-1. девять log metrics;
+1. одиннадцать log metrics;
 2. Telegram и email channels;
-3. четырнадцать alerts и общую notification policy;
-4. импортировать `scripts/monitoring.dashboard.json` через Dashboard → Settings → JSON → Apply.
+3. пятнадцать alerts и общую notification policy;
+4. импортировать `scripts/monitoring.dashboard.json` через **Настройки → JSON** рабочей панели:
+   вставить файл, **Применить**, затем **Сохранить** (дискета на панели). После восстановления —
+   проверка п. 4 из [Статусная зона](#статусная-зона).
 
 Нативный JSON содержит пятнадцать widgets: строку быстрых ссылок, памятку **Как читать дашборд**,
-компактный alert-list с allowlist четырнадцати alert ID и двенадцать operational charts. После ручной правки live dashboard экспортируйте
-его тем же экраном обратно в этот файл и запустите
+компактный alert-list с allowlist пятнадцати alert ID и двенадцать operational charts. После ручной
+правки live dashboard скопируйте JSON из того же экрана как есть в этот файл и запустите
 `npm run test:monitoring`. Artifact предназначен только для dashboard import/export: log metrics,
 alerts, channels и read-only drift snapshot у него отдельные контракты.
 
