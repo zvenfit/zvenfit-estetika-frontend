@@ -1,0 +1,7 @@
+# BEGIN wave-harness (managed)
+# Native Codex loads .codex/agents/*.toml and .agents/skills/*/SKILL.md.
+# Multi-agent is enabled by default in current Codex; managed policy may disable it.
+# Parent permissions are chosen by the user/runtime, not silently broadened here.
+# Suggested interactive invocation: codex --sandbox workspace-write
+# No MCP server is enabled until explicitly imported with --mcp-config.
+# END wave-harness (managed)
