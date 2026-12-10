@@ -50,7 +50,8 @@ transient YDB driver initialization и расширенный одноразов
 Из диапазона `5c386309a3b84151c0f9aca5454ac7a2c9967c1c..84c8e21324b55cee9b4d45e6c761d43819537363`
 проверены изоляция alert-list в общем Monium project, семантика managed `functions_errors` и
 диагностика подготовки YDB client. Применимые изменения уже независимо перенесены в Estetika:
-dashboard использует allowlist четырнадцати полных alert ID без legacy `widgetScope`, runtime
+dashboard тогда использовал allowlist четырнадцати полных alert ID без legacy `widgetScope`
+(с 09.12 оба поля допускаются, критерий — [«Статусная зона»](monitoring.md#статусная-зона)), runtime
 alert агрегирует `DGAUGE` через `max`, а YDB initialization attempts отделены от query/session
 retry и публикуют только безопасные allowlisted error codes. Дополнительный перенос кода не
 потребовался; Estetika сохраняет exact single-function selectors и собственный namespace.
