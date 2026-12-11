@@ -474,6 +474,123 @@ test('dashboard quick links open canonical INFO and ERROR logs for the last hour
   assert.equal(queryTokens.size, 2, 'INFO and ERROR must use different encoded selectors');
 });
 
+// «Состояние production» must list every production alert of Estetika and nothing else
+// (requested in zvenfit/zvenfit-frontend#145).
+// The selector is parsed into `label = "value"` filters: exactly labels.application,
+// labels.environment, labels.service and id, each once. The id allowlist bounds the zone and is
+// compared with config.alerts as a set, so a foreign ID (the club's `zvenfit_…`), a missing or
+// duplicate alert, an extra filter (`id =~ …`) or a missing one fails. Live exports from the Monium
+// JSON editor also carry `alertList.widgetScope: "projectId"` and an outer `widget: "alertList"`
+// (the exports of 08.12 and 09.12 had them, and on 09.12 the zone showed 15 Estetika tiles only),
+// so their presence is allowed, but when present they must agree with the widget. All tiles stay on
+// one page (`pageSize` from config) and a multi-alert stays one tile (`groupMultiAlert`).
+const statusZoneExpectedIds = () => config.alerts.map(alert => `${config.project}_${alert.id}`);
+const statusZoneScope = {
+  'labels.application': 'zvenfit-estetika-frontend',
+  'labels.environment': 'production',
+  'labels.service': 'zvenfit-estetika-telegram-lead',
+};
+
+function statusZoneFilters(selectors) {
+  const body = /^\{(.*)\}$/s.exec(selectors.trim())?.[1];
+  assert.ok(body, `status zone selector is not a {…} filter list: ${selectors}`);
+  const filters = new Map();
+  for (const part of body.split(',')) {
+    const filter = /^\s*([\w.]+)\s*=\s*"([^"]*)"\s*$/.exec(part);
+    assert.ok(filter, `status zone selector has an unsupported filter: ${part.trim()}`);
+    assert.ok(!filters.has(filter[1]), `status zone selector repeats the ${filter[1]} filter`);
+    filters.set(filter[1], filter[2]);
+  }
+  return filters;
+}
+
+function assertStatusZoneMatchesConfig(selectors) {
+  const { id, ...scope } = Object.fromEntries(statusZoneFilters(selectors));
+  assert.deepEqual(scope, statusZoneScope);
+  for (const alert of config.alerts) {
+    const labels = Object.keys(scope).map(key => alert.labels[key.slice('labels.'.length)]);
+    assert.deepEqual(labels, Object.values(scope), `${alert.id} labels hide it from the status zone`);
+  }
+  assert.ok(id !== undefined, 'status zone selector has no id filter');
+  const ids = id.split('|');
+  assert.equal(new Set(ids).size, ids.length, 'status zone allowlist has duplicate alert IDs');
+  assert.deepEqual([...ids].sort(), statusZoneExpectedIds().sort());
+}
+
+function assertStatusZoneWidget(widget) {
+  const { alertList } = widget;
+  if ('widget' in widget) assert.equal(widget.widget, 'alertList', 'status zone outer widget type is not alertList');
+  assert.equal(alertList.projectId, config.project, 'status zone widget reads another project');
+  if ('widgetScope' in alertList) assert.equal(alertList.widgetScope, 'projectId');
+  assert.equal(alertList.pageSize, config.dashboard.alertOverview.pageSize, 'status zone tiles do not fit one page');
+  assert.ok(alertList.pageSize >= config.alerts.length);
+  assert.equal(alertList.groupMultiAlert, true, 'status zone splits multi-alerts into tiles');
+  assert.deepEqual(
+    { groupByLabels: alertList.groupByLabels, allLabelsGrouping: alertList.allLabelsGrouping },
+    { groupByLabels: [], allLabelsGrouping: false },
+    'status zone groups tiles by labels',
+  );
+  assertStatusZoneMatchesConfig(alertList.selectors);
+}
+
+test('status zone widget check accepts the live export fields and rejects inconsistent ones', () => {
+  const base = dashboard.widgets.find(widget => widget.alertList);
+  const variant = mutate => {
+    const copy = structuredClone(base);
+    mutate(copy);
+    return copy;
+  };
+  assertStatusZoneWidget(
+    variant(widget => {
+      widget.widget = 'alertList';
+      widget.alertList.widgetScope = 'projectId';
+    }),
+  );
+  assertStatusZoneWidget(
+    variant(widget => {
+      delete widget.widget;
+      delete widget.alertList.widgetScope;
+    }),
+  );
+  for (const [name, invalid] of Object.entries({
+    'outer widget text': variant(widget => (widget.widget = 'text')),
+    'another project': variant(widget => (widget.alertList.projectId = 'folder__another')),
+    'no project': variant(widget => delete widget.alertList.projectId),
+    'another widgetScope': variant(widget => (widget.alertList.widgetScope = 'folderId')),
+    'pageSize 1': variant(widget => (widget.alertList.pageSize = 1)),
+    'groupMultiAlert off': variant(widget => (widget.alertList.groupMultiAlert = false)),
+    'grouped by labels': variant(widget => (widget.alertList.groupByLabels = ['labels.service'])),
+  })) {
+    assert.throws(() => assertStatusZoneWidget(invalid), assert.AssertionError, name);
+  }
+});
+
+test('status zone check rejects foreign, missing or duplicate alert IDs and extra filters', () => {
+  const expected = statusZoneExpectedIds();
+  const scope = Object.entries(statusZoneScope)
+    .map(([label, value]) => `${label} = "${value}"`)
+    .join(', ');
+  const selectors = (ids, extra = '') => `{${scope}, id = "${ids.join('|')}"${extra}}`;
+
+  assertStatusZoneMatchesConfig(selectors([...expected].reverse()));
+  assertStatusZoneMatchesConfig(selectors(expected).replace(/\s*=\s*/g, '='));
+  for (const [name, invalid] of Object.entries({
+    'foreign club ID': selectors([...expected, `${config.project}_zvenfit_retry_worker_heartbeat`]),
+    'club ID instead of an Estetika ID': selectors([
+      ...expected.slice(1),
+      `${config.project}_zvenfit_lead_storage_errors`,
+    ]),
+    'missing ID': selectors(expected.slice(1)),
+    'duplicate ID': selectors([...expected, expected[0]]),
+    'extra id =~ filter': selectors(expected, ', id =~ ".*"'),
+    'another application': selectors(expected).replace('zvenfit-estetika-frontend', 'zvenfit-frontend'),
+    'no labels.service filter': selectors(expected).replace(', labels.service = "zvenfit-estetika-telegram-lead"', ''),
+    'no id filter': `{${scope}}`,
+  })) {
+    assert.throws(() => assertStatusZoneMatchesConfig(invalid), assert.AssertionError, name);
+  }
+});
+
 test('native Monium JSON mirrors the reviewed desired dashboard layout', () => {
   assert.equal(dashboard.title, config.dashboard.title);
   assert.equal(dashboard.name, config.dashboard.id);
@@ -496,17 +613,16 @@ test('native Monium JSON mirrors the reviewed desired dashboard layout', () => {
   }
   assert.ok(guideWidget.text.text.includes(config.dashboard.readingGuide.note));
 
+  for (const [index, widget] of dashboard.widgets.entries()) {
+    const bodies = ['text', 'title', 'alertList', 'multiSourceChart'].filter(key => key in widget);
+    assert.equal(bodies.length, 1, `widget ${index} has bodies: ${bodies.join(', ') || 'none'}`);
+    if ('widget' in widget) assert.equal(widget.widget, bodies[0], `widget ${index} type differs from its body`);
+  }
   const alertListWidgets = dashboard.widgets.filter(widget => widget.alertList);
   assert.equal(alertListWidgets.length, 1);
   const alertList = alertListWidgets[0];
-  const alertIdAllowlist = config.alerts.map(alert => `${config.project}_${alert.id}`).join('|');
-  assert.equal(alertList.widget, undefined);
-  assert.equal(alertList.alertList.widgetScope, undefined);
   assert.equal(alertList.alertList.title, config.dashboard.alertOverview.title);
-  assert.equal(
-    alertList.alertList.selectors,
-    `{labels.application = "zvenfit-estetika-frontend", labels.environment = "production", labels.service = "zvenfit-estetika-telegram-lead", id = "${alertIdAllowlist}"}`,
-  );
+  assertStatusZoneWidget(alertList);
   assert.deepEqual(alertList.position, { x: '0', y: '7', w: '36', h: '5' });
 
   const chartWidgets = dashboard.widgets.filter(widget => widget.multiSourceChart);

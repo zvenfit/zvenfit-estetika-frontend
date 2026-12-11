@@ -24,15 +24,20 @@ ZvenFit и ZvenFit Estetika используют один Monium project. Про
 Принятое решение:
 
 - сохранить один компактный `alertList`, а не набор отдельных status tiles;
-- добавить в selector явный allowlist всех четырнадцати fully-qualified alert ID,
+- добавить в selector явный allowlist всех fully-qualified alert ID (сейчас пятнадцати),
   построенный из массива `alerts` в `scripts/monitoring.config.json`;
 - сохранить Estetika taxonomy `labels.application`, `labels.environment` и
   `labels.service` как дополнительную защиту и читаемый контекст;
-- не возвращать `widgetScope` и внешний `widget` в JSON виджета;
-- проверять контракт тестом: один список, четырнадцать ID, отсутствие legacy-полей.
+- `widgetScope` и внешний `widget` не запрещены: JSON из редактора содержит оба поля, и
+  08.12–09.12 с ними и фильтром `id` зона показывала только алерты Estetika. Критерий —
+  результат на панели ([«Статусная зона»](../docs/monitoring.md#статусная-зона));
+- проверять контракт тестом: один список, набор ID равен `alerts` конфига, метки alerts
+  совпадают с фильтром, поля виджета (`projectId`, `pageSize`, `groupMultiAlert`, внешний
+  `widget`) согласованы.
 
-После применения и перезагрузки live dashboard показал 14 алертов Estetika и
-0 алертов основного ZvenFit. Это и есть критерий корректной изоляции.
+22.08 после применения и перезагрузки live dashboard показал 14 алертов Estetika (все на тот
+момент) и 0 алертов основного ZvenFit. Критерий изоляции — все production-алерты Estetika и
+только они.
 
 ## Metrics-exporter alert
 
