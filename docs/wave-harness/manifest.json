@@ -1,0 +1,30 @@
+{
+  "files": {
+    ".agents/skills/architecture-decision/SKILL.md": "2c3554943e8a2afe",
+    ".agents/skills/check-layering/SKILL.md": "f0b3e032850a0b07",
+    ".agents/skills/code-reviewer/SKILL.md": "4ecedeef2e176e67",
+    ".agents/skills/commit-reviewer/SKILL.md": "a5c44abdfe6eabe4",
+    ".agents/skills/docstring-pass/SKILL.md": "1c4b2e6f094786d7",
+    ".agents/skills/multi-persona-review/SKILL.md": "fc8e3ab1e37d323c",
+    ".agents/skills/product-docs-audit/SKILL.md": "c8ad6eb2548924b2",
+    ".agents/skills/readability-review/SKILL.md": "9f626f042fd4a040",
+    ".agents/skills/self-review/SKILL.md": "173534f4f19d1b5c",
+    ".agents/skills/wave-orchestrator/SKILL.md": "634e95d8211faba5",
+    ".codex/agents/implementer.toml": "652cad011d8a1bf5",
+    ".codex/agents/reviewer-architecture.toml": "4464f10b6da714b5",
+    ".codex/agents/reviewer-qa.toml": "54800af2b19b5c28",
+    ".codex/agents/reviewer-security.toml": "3b7af5968595cbc0",
+    ".codex/config.toml": "14d538409d8ed07b",
+    "AGENTS.md": "1b0a26a9ab041761",
+    "docs/wave-harness/banks/README.md": "b3ec00078afab44a",
+    "docs/wave-harness/banks/all-banks.md": "f1b4b3b85f2cce10",
+    "docs/wave-harness/codex-controller.md": "5237d1ff857486fb",
+    "docs/wave-harness/codex-guards.md": "f24f1890b49736be",
+    "docs/wave-harness/codex.md": "463f1853cf4919d8",
+    "docs/wave-harness/verification/codex-controller-2026-11-08.md": "2ff1f7e96e8a00b6"
+  },
+  "sections": {
+    "AGENTS.md#wave-harness": "f90977fc3b501f14",
+    ".codex/config.toml#wave-harness": "89a13396454ce850"
+  }
+}
