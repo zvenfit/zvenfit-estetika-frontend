@@ -3,27 +3,29 @@
 
   const timeoutMs = 45000;
   const successMs = 5000;
-  function attribution() {
-    const source = window.__ZVENFIT_ATTRIBUTION;
-    if (source && typeof source.sync === 'function') {
-      source.sync();
+  function consentGrant() {
+    try {
+      return window.__ZVENFIT_COOKIE_CONSENT?.getGrant() || null;
+    } catch {
+      return null;
     }
-
-    return source && typeof source.get === 'function' ? source.get() : {};
+  }
+  function attribution(grant) {
+    try {
+      return grant && window.__ZVENFIT_ATTRIBUTION?.forForm(grant);
+    } catch {
+      return null;
+    }
   }
   function messageFor(kind, status) {
     if (status === 429) {
       return 'Слишком много попыток. Подождите 10 минут и попробуйте снова.';
     }
     if (status === 400 || status === 413 || status === 415) {
-      return kind === 'lead'
-        ? 'Проверьте заполнение полей и попробуйте снова.'
-        : 'Проверьте номер телефона и попробуйте снова.';
+      return `Проверьте ${kind === 'lead' ? 'заполнение полей' : 'номер телефона'} и попробуйте снова.`;
     }
     if (status === 503) {
-      return kind === 'lead'
-        ? 'Не удалось сохранить заявку. Попробуйте ещё раз через минуту.'
-        : 'Не удалось сохранить подписку. Попробуйте ещё раз через минуту.';
+      return `Не удалось сохранить ${kind === 'lead' ? 'заявку' : 'подписку'}. Попробуйте ещё раз через минуту.`;
     }
 
     return 'Сервис временно недоступен. Попробуйте ещё раз позже.';
@@ -85,7 +87,10 @@
       }
     }
 
-    function trackFormEvent(event) {
+    function trackFormEvent(event, grant) {
+      if (!grant || consentGrant() !== grant) {
+        return;
+      }
       try {
         window.__ZVENFIT_ANALYTICS?.track(event, { form_type: options.kind });
       } catch {
@@ -93,17 +98,10 @@
       }
     }
 
-    function trackSubmission(data) {
-      // Honeypot responses have ok: true but no persisted submission ID.
-      if (data.ok === true && typeof data.submission_id === 'string' && data.submission_id.trim()) {
-        trackFormEvent('form_submitted');
-      }
-    }
-
     // Enter also activates this button; click precedes native validation.
     submitButton?.addEventListener('click', function () {
       if (!requestPending && !submitButton.disabled) {
-        trackFormEvent('form_submit_attempt');
+        trackFormEvent('form_submit_attempt', consentGrant());
       }
     });
 
@@ -115,21 +113,14 @@
       if (requestPending) {
         return;
       }
+      const grant = consentGrant();
       state(null);
 
-      const payload = options.payload(
-        form,
-        submissionId ||
-          (submissionId =
-            typeof window.__ZVENFIT_CREATE_SUBMISSION_ID === 'function'
-              ? window.__ZVENFIT_CREATE_SUBMISSION_ID()
-              : ''),
-      );
-      payload.consents = { version: form.dataset.consentVersion, personal_data: form.dataset.consentMode === 'submit', marketing: form.dataset.marketingConsent === 'submit' };
-      const utm = attribution();
-      if (utm && Object.keys(utm).length) {
-        payload.utm = utm;
+      if (!submissionId && typeof window.__ZVENFIT_CREATE_SUBMISSION_ID === 'function') {
+        submissionId = window.__ZVENFIT_CREATE_SUBMISSION_ID();
       }
+      const payload = options.payload(form, submissionId);
+      payload.consents = { version: form.dataset.consentVersion, personal_data: form.dataset.consentMode === 'submit', marketing: form.dataset.marketingConsent === 'submit' };
       if (options.validate && !options.validate(payload)) {
         return;
       }
@@ -142,14 +133,16 @@
 
       submitting(true);
       try {
+        const utm = attribution(grant);
+        if (utm && Object.keys(utm).length && consentGrant() === grant) {
+          payload.utm = utm;
+        }
         const response = await post(apiUrl, payload);
         if (!response.ok) {
           state('error', messageFor(options.kind, response.status));
           return;
         }
-        const data = await response.json().catch(function () {
-          return {};
-        });
+        const data = await response.json().catch(() => ({}));
         if (!data.ok) {
           state('error', 'Ответ сервиса не подтверждён. Попробуйте отправить форму ещё раз.');
           return;
@@ -159,10 +152,11 @@
         submissionId = '';
         options.afterReset?.();
         state('success');
-        trackSubmission(data);
-        successTimer = setTimeout(function () {
-          state(null);
-        }, successMs);
+        // Honeypot responses have no persisted submission ID.
+        if (data.ok === true && typeof data.submission_id === 'string' && data.submission_id.trim()) {
+          trackFormEvent('form_submitted', grant);
+        }
+        successTimer = setTimeout(() => state(null), successMs);
       } catch (error) {
         state(
           'error',

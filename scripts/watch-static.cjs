@@ -6,13 +6,7 @@ const path = require('path');
 const { runBuild } = require('./build-static.cjs');
 
 const rootDir = path.join(__dirname, '..');
-const structuredDataConfigPath = path.join(__dirname, 'structured-data.config.json');
-const watchTargets = [
-  path.join(rootDir, 'public'),
-  path.join(__dirname, 'snippets'),
-  structuredDataConfigPath,
-  path.join(__dirname, 'build-static.cjs'),
-];
+const buildInputs = new Set(['cookie-consent.config.json', 'structured-data.config.json', 'build-static.cjs']);
 
 const DEBOUNCE_MS = 200;
 
@@ -58,27 +52,15 @@ function shouldIgnore(filename) {
   );
 }
 
-function watchPath(targetPath) {
-  if (!fs.existsSync(targetPath)) {
-    console.warn(`[watch-static] skip missing path: ${targetPath}`);
-    return;
-  }
-
-  const isDirectory = fs.statSync(targetPath).isDirectory();
-  fs.watch(targetPath, { recursive: isDirectory }, (_, filename) => {
-    if (shouldIgnore(filename)) {
-      return;
-    }
-    scheduleRebuild(filename || path.basename(targetPath));
-  });
-}
-
 process.env.NODE_ENV = process.env.NODE_ENV || 'development';
 
 runBuildSafely('initial');
 
-for (const targetPath of watchTargets) {
-  watchPath(targetPath);
-}
+fs.watch(path.join(rootDir, 'public'), { recursive: true }, (_, filename) => {
+  if (!shouldIgnore(filename)) scheduleRebuild(filename || 'public');
+});
+fs.watch(__dirname, (_, filename) => {
+  if (!filename || buildInputs.has(filename)) scheduleRebuild(filename || 'scripts');
+});
 
-console.log('[watch-static] watching public/, scripts/snippets/, structured-data.config.json');
+console.log(`[watch-static] watching public/ and ${[...buildInputs].join(', ')}`);
