@@ -17,6 +17,7 @@ env:
   S3_BUCKET: 'zvenfit-estetika-frontend'
   FUNCTION_NAME: 'zvenfit-estetika-telegram-lead'
   SITE_URL: 'https://estetika.zvenfit.ru'
+  YANDEX_METRIKA_ID: '111578297'
   ALLOWED_ORIGINS: 'https://estetika.zvenfit.ru'
   LOG_LEVEL: 'info'
 
@@ -111,7 +112,6 @@ jobs:
           MONIUM_API_KEY: ${{ secrets.MONIUM_API_KEY }}
           YC_LEAD_SERVICE_ACCOUNT_ID: ${{ vars.YC_LEAD_SERVICE_ACCOUNT_ID }}
           YDB_DATABASE_ID: ${{ vars.YDB_DATABASE_ID }}
-          YANDEX_METRIKA_ID: ${{ vars.YANDEX_METRIKA_ID }}
           SITE_URL: ${{ env.SITE_URL }}
           S3_BUCKET: ${{ env.S3_BUCKET }}
           FUNCTION_NAME: ${{ env.FUNCTION_NAME }}
@@ -288,7 +288,6 @@ jobs:
       - name: Build verified site artifact
         env:
           LEAD_API_URL: ${{ needs.deploy-function.outputs.function_url }}
-          YANDEX_METRIKA_ID: ${{ vars.YANDEX_METRIKA_ID }}
           ASSET_VERSION: ${{ vars.ASSET_VERSION || github.run_number }}
           SITE_URL: ${{ env.SITE_URL }}
         run: |
