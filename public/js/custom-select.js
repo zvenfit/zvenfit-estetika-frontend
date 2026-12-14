@@ -26,16 +26,12 @@ document.addEventListener('DOMContentLoaded', function () {
     }
   }
 
-  function getSelectedIndex() {
-    return optionList.findIndex(option => option.getAttribute('aria-selected') === 'true');
-  }
-
   function setOpen(open, activateOption = false) {
     options.style.display = open ? 'block' : 'none';
     selected.setAttribute('aria-expanded', String(open));
 
     if (open && activateOption) {
-      const selectedIndex = getSelectedIndex();
+      const selectedIndex = optionList.findIndex(option => option.getAttribute('aria-selected') === 'true');
       setActiveOption(selectedIndex >= 0 ? selectedIndex : 0);
     } else if (!open) {
       setActiveOption(-1);
@@ -50,28 +46,24 @@ document.addEventListener('DOMContentLoaded', function () {
     setOpen(false);
     hidden.dispatchEvent(new Event('change', { bubbles: true }));
 
-    if (value === 'Telegram') {
-      if (telegramField) {
-        telegramField.style.display = 'block';
-      }
-      if (telegramInput) {
-        telegramInput.required = true;
-      }
-    } else {
-      if (telegramField) {
-        telegramField.style.display = 'none';
-      }
-      if (telegramInput) {
-        telegramInput.required = false;
+    const telegram = value === 'Telegram';
+    if (telegramField) {
+      telegramField.style.display = telegram ? 'block' : 'none';
+    }
+    if (telegramInput) {
+      telegramInput.required = telegram;
+      if (!telegram) {
         telegramInput.value = '';
       }
     }
   }
 
-  selected.addEventListener('click', function () {
-    const shouldOpen = options.style.display !== 'block';
-    setOpen(shouldOpen, shouldOpen);
-  });
+  function toggle() {
+    const open = options.style.display !== 'block';
+    setOpen(open, open);
+  }
+
+  selected.addEventListener('click', toggle);
 
   document.addEventListener('click', function (event) {
     if (!event.target.closest('.custom-select')) {
@@ -114,14 +106,14 @@ document.addEventListener('DOMContentLoaded', function () {
     if (wasOpen) {
       setActiveOption((currentIndex + direction + optionList.length) % optionList.length);
     }
+    optionList[currentIndex]?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
   });
 
   const label = document.getElementById('contact-method-label');
   if (label) {
     label.addEventListener('click', function (event) {
       event.stopPropagation();
-      const shouldOpen = options.style.display !== 'block';
-      setOpen(shouldOpen, shouldOpen);
+      toggle();
       selected.focus();
     });
   }
