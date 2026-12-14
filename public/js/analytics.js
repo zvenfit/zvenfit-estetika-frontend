@@ -137,13 +137,16 @@ function loadSdk() {
     script.src = 'https://mc.yandex.ru/metrika/tag.js';
     script.referrerPolicy = 'no-referrer';
     const deadline = Date.now() + 5000;
-    const timer = setTimeout(() => finish(null), 5000);
+    const timer = setTimeout(() => resolve(null), 5000);
     function finish(transport) {
       clearTimeout(timer);
       script.onload = script.onerror = null;
       resolve(transport);
     }
-    script.onload = () => finish(Date.now() <= deadline && typeof window.ym === 'function' ? window.ym : null);
+    script.onload = () => {
+      consent.cleanInactive();
+      finish(Date.now() <= deadline && typeof window.ym === 'function' ? window.ym : null);
+    };
     script.onerror = () => finish(null);
     document.head.append(script);
   });

@@ -1,8 +1,10 @@
 'use strict';
 
 const fs = require('fs');
+const { createHash } = require('node:crypto');
 const path = require('path');
 const CleanCSS = require('clean-css');
+const { validCounterId } = require('./consent-config.cjs');
 const { checkAnalytics, trackerPattern, assetVersionPattern } = require('./check-analytics.cjs');
 
 const rootDir = path.join(__dirname, '..');
@@ -253,6 +255,14 @@ function walkFiles(dir, files = []) {
   return files;
 }
 
+function versionAssets(distDir, ...settings) {
+  const hash = createHash('sha256').update(JSON.stringify(settings));
+  for (const file of walkFiles(distDir).filter(file => /\.(js|css)$/.test(file)).sort()) {
+    hash.update(path.relative(distDir, file)).update('\0').update(fs.readFileSync(file)).update('\0');
+  }
+  return 'asset-' + hash.digest('hex').slice(0, 24);
+}
+
 function consentProfile(testTarget) {
   let profile;
   let counterId = process.env.YANDEX_METRIKA_ID || '';
@@ -298,7 +308,7 @@ function consentProfile(testTarget) {
   valid(typeof metrikaEnabled === 'boolean', 'metrikaEnabled');
   valid(['off', 'metrika', 'lead-api'].includes(utmTarget), 'utmTarget');
   valid(utmTarget !== 'metrika' || metrikaEnabled, 'utmTarget');
-  valid(!metrikaEnabled || (/^[1-9]\d*$/.test(counterId) && Number.isSafeInteger(Number(counterId))), 'YANDEX_METRIKA_ID');
+  valid(!metrikaEnabled || validCounterId(counterId), 'YANDEX_METRIKA_ID');
   valid(enabled ? typeof version === 'string' && version.trim() !== '' : version == null, 'version');
   const validTtl = days => Number.isSafeInteger(days) && days > 0 && Number.isSafeInteger(days * 86400000);
   valid((!enabled && ttlDays == null) || validTtl(ttlDays), 'ttlDays');
@@ -309,7 +319,8 @@ function consentProfile(testTarget) {
   valid(Array.isArray(campaigns) && campaigns.every(campaign => (
     campaign && required.every(key => Object.hasOwn(campaign, key)) &&
     Object.entries(campaign).every(([key, value]) => (
-      (required.includes(key) || optional.includes(key)) && typeof value === 'string' && value.trim() === value && value !== ''
+      (required.includes(key) || optional.includes(key)) && typeof value === 'string' &&
+      value.trim() === value && value !== '' && (utmTarget !== 'lead-api' || value.length <= 128)
     ))
   )) && (utmTarget === 'off' || campaigns.length > 0), 'campaigns');
   const goalName = value => typeof value === 'string' && value !== '' && value.trim() === value;
@@ -340,15 +351,8 @@ function consentProfile(testTarget) {
   };
 }
 
-function consentPurpose(profile) {
-  const purposes = [];
-  if (profile.metrikaEnabled) {
-    purposes.push('считать посещения в Яндекс Метрике');
-  }
-  if (profile.utmTarget !== 'off') {
-    purposes.push('определять, откуда посетители переходят на сайт');
-  }
-  return purposes.join(' и ');
+function consentPurpose(profile, metrika, attribution) {
+  return [profile.metrikaEnabled && metrika, profile.utmTarget !== 'off' && attribution].filter(Boolean).join(' и ');
 }
 
 function cookieDisclosure(html, profile) {
@@ -360,7 +364,8 @@ function cookieDisclosure(html, profile) {
     : profile.utmTarget === 'metrika' ? 'Метки передаются с просмотром в Метрику.' : '';
   return html.replace(/\s*<p data-cookie-inactive>[^<]*<\/p>/, '')
     .replace('data-cookie-active hidden>', 'data-cookie-active>')
-    .replace('__COOKIE_CONSENT_PURPOSE__', consentPurpose(profile))
+    .replace('__COOKIE_CONSENT_PURPOSE__', consentPurpose(profile,
+      'считать посещения в Яндекс Метрике', 'определять, откуда посетители переходят на сайт'))
     .replace('__COOKIE_CONSENT_TTL_DAYS__', String(profile.ttlDays))
     .replace('__COOKIE_CONSENT_ATTRIBUTION__', attribution);
 }
@@ -369,7 +374,8 @@ function injectConsent(html, profile, assetVersion = '1') {
   const json = JSON.stringify(profile).replaceAll('<', '\\u003c');
   const loaders = ['cookie-consent.js', 'utm-attribution.js', 'analytics.js']
     .map(file => `<script${file === 'cookie-consent.js' ? '' : ' type="module"'} src="/js/${file}?v=${assetVersion}" defer></script>`);
-  return html.replace('</head>', () => [
+  const scope = consentPurpose(profile, 'статистики посещений', 'определения источников перехода');
+  return html.replace('__COOKIE_CONSENT_SCOPE__', scope).replace('</head>', () => [
     `<script id="zvenfit-cookie-profile" type="application/json">${json}</script>`,
     ...loaders,
     '</head>',
@@ -509,8 +515,8 @@ function buildSite(distDir, testTarget, nodeEnv) {
   const isDev = nodeEnv === 'development';
   const leadApiUrl = testTarget ? 'https://example.invalid/lead' :
     process.env.LEAD_API_URL || (isDev ? 'http://localhost:3000' : '');
-  const assetVersion = process.env.ASSET_VERSION || '1';
-  if (!assetVersionPattern.test(assetVersion)) {
+  const versionSalt = process.env.ASSET_VERSION || '1';
+  if (!assetVersionPattern.test(versionSalt)) {
     throw new Error('build-static: invalid ASSET_VERSION');
   }
   const profile = consentProfile(testTarget);
@@ -524,6 +530,7 @@ function buildSite(distDir, testTarget, nodeEnv) {
   fs.cpSync(publicDir, distDir, { recursive: true });
   minifySiteCss(distDir);
   pruneDistStaticAssets(distDir);
+  const assetVersion = versionAssets(distDir, versionSalt, leadApiUrl, assetsCdnBase);
 
   let headSnippetsInjected = 0;
   let openGraphInjected = 0;

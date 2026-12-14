@@ -47,6 +47,7 @@ async function mount({ permitted = true, load = true, withController = true, goa
   if (withController) {
     window.__ZVENFIT_COOKIE_CONSENT = {
       getGrant: () => grant,
+      cleanInactive() {},
       subscribe(fn) { listener = fn; },
     };
   }

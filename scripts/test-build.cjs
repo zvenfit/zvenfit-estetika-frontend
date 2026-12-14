@@ -13,11 +13,15 @@ assert.deepEqual(JSON.parse(embedded), literalProfile);
 
 const disclosure = '<p data-cookie-active hidden>__COOKIE_CONSENT_PURPOSE__. __COOKIE_CONSENT_ATTRIBUTION__</p>';
 const profileVariants = [
-  { version: 'stand', metrikaEnabled: true, utmTarget: 'off', purpose: 'считать посещения в Яндекс Метрике' },
-  { version: 'stand', metrikaEnabled: false, utmTarget: 'lead-api', purpose: 'определять, откуда посетители переходят на сайт' },
+  { version: 'stand', metrikaEnabled: true, utmTarget: 'off', purpose: 'считать посещения в Яндекс Метрике', scope: 'статистики посещений' },
+  { version: 'stand', metrikaEnabled: false, utmTarget: 'lead-api', purpose: 'определять, откуда посетители переходят на сайт', scope: 'определения источников перехода' },
 ];
-for (const { purpose, ...profile } of profileVariants) {
+for (const { purpose, scope, ...profile } of profileVariants) {
   assert.ok(cookieDisclosure(disclosure, profile).includes(purpose));
+  for (const file of ['index.html', 'form/index.html']) {
+    const page = fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8');
+    assert.match(injectConsent(page, profile), new RegExp('для ' + scope + '\\?</p>'));
+  }
 }
 
 const assetVersion = process.env.ASSET_VERSION;
@@ -36,7 +40,9 @@ try {
   const buildFixture = path.join(profileFixtureDir, 'build-static.cjs');
   const configFixture = path.join(profileFixtureDir, 'cookie-consent.config.json');
   fs.copyFileSync(path.join(__dirname, 'build-static.cjs'), buildFixture);
-  fs.copyFileSync(path.join(__dirname, 'check-analytics.cjs'), path.join(profileFixtureDir, 'check-analytics.cjs'));
+  for (const name of ['check-analytics.cjs', 'consent-config.cjs']) {
+    fs.copyFileSync(path.join(__dirname, name), path.join(profileFixtureDir, name));
+  }
   const { metrikaCookies, ...config } = require('./cookie-consent.config.json');
   const cookie = { name: '_ym_uid', path: '/', domain: 'estetika.zvenfit.ru' };
   fs.writeFileSync(configFixture, JSON.stringify({
@@ -48,6 +54,13 @@ try {
   assert.deepEqual(first.metrikaCookies, [cookie]);
   fs.writeFileSync(configFixture, JSON.stringify({ ...config, metrikaCookies }));
   assert.deepEqual(consentProfile().metrikaCookies, metrikaCookies);
+  const leadProfile = { ...config, version: 'test', ttlDays: 180, utmTarget: 'lead-api', attributionTtlDays: 7,
+    campaigns: [{ utm_source: 'test', utm_medium: 'cpc', utm_campaign: 'a'.repeat(128) }], metrikaCookies };
+  fs.writeFileSync(configFixture, JSON.stringify(leadProfile));
+  assert.equal(consentProfile().campaigns[0].utm_campaign.length, 128);
+  leadProfile.campaigns[0].utm_campaign += 'b';
+  fs.writeFileSync(configFixture, JSON.stringify(leadProfile));
+  assert.throws(() => consentProfile(), /invalid campaigns/);
 } finally {
   fs.rmSync(profileFixtureDir, { recursive: true, force: true });
 }
@@ -58,7 +71,7 @@ try {
   const source = path.join(exportFixture, 'public');
   const dist = path.join(exportFixture, 'dist');
   fs.mkdirSync(scripts);
-  for (const name of ['build-static.cjs', 'check-analytics.cjs', 'cookie-consent.config.json', 'structured-data.config.json']) {
+  for (const name of ['build-static.cjs', 'check-analytics.cjs', 'consent-config.cjs', 'cookie-consent.config.json', 'structured-data.config.json']) {
     fs.copyFileSync(path.join(__dirname, name), path.join(scripts, name));
   }
   fs.cpSync(path.join(cwd, 'public'), source, { recursive: true });
@@ -87,15 +100,30 @@ try {
     fs.writeFileSync(invalidExport, markup);
     rejectExport(/tracker reference.*rejected\.html/);
   }
+  fs.writeFileSync(invalidExport, '<iframe srcdoc="&lt;script&#10;src=&quot;/js/missing-fixture.js&quot;&gt;&lt;/script&gt;"></iframe>');
+  rejectExport(/site asset missing: \/js\/missing-fixture\.js/);
   fs.rmSync(invalidExport);
   for (const asset of ['js/cookie-consent.js', 'js/utm-attribution.js', 'form/index.html', 'js/form-client.js']) {
     fs.rmSync(path.join(source, asset));
     rejectExport(/missing.*(?:cookie-consent|utm-attribution|form)/);
     fs.copyFileSync(path.join(cwd, 'public', asset), path.join(source, asset));
   }
+  const oldHtml = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
+  const assetUrl = (html, script) => html.match(new RegExp('/js/' + script + '\\.js\\?v=[^"]+'))?.[0];
+  fs.appendFileSync(path.join(source, 'js', 'form-client.js'), '\n// Updated form client\n');
   fs.appendFileSync(path.join(source, 'index.html'), '\n<!-- Accepted update -->\n');
   const recovered = rebuild();
   assert.equal(recovered.status, 0, recovered.stderr);
+  for (const file of ['index.html', 'form/index.html']) {
+    const updated = fs.readFileSync(path.join(dist, file), 'utf8');
+    for (const script of ['utm-attribution', 'form-client']) {
+      const previousUrl = assetUrl(oldHtml, script);
+      const updatedUrl = assetUrl(updated, script);
+      assert.ok(previousUrl && updatedUrl);
+      assert.notEqual(updatedUrl, previousUrl);
+      assert.notEqual(updatedUrl, '/js/' + script + '.js?v=' + env.ASSET_VERSION);
+    }
+  }
   assert.match(fs.readFileSync(path.join(dist, 'index.html'), 'utf8'), /Accepted update/);
   console.log('E11: rejected development export leaves the previous artifact intact; corrected export replaces it');
 } finally {

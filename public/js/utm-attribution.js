@@ -5,7 +5,8 @@ const mandatory = ['utm_source', 'utm_medium', 'utm_campaign'];
 const fields = [...mandatory, 'utm_term', 'utm_content'];
 const ttl = profile?.attributionTtlDays * 86400000;
 let capturedFor, fallback, expiry;
-const restoredAt = ['reload', 'back_forward'].includes(performance.getEntriesByType('navigation')[0]?.type) ? Date.now() : 0;
+let firstNotification = true;
+const restored = ['reload', 'back_forward'].includes(performance.getEntriesByType('navigation')[0]?.type);
 
 function recheck() {
   const grant = consent.getGrant();
@@ -38,6 +39,10 @@ export function readCampaign(grant) {
 function stored(grant) {
   clearTimeout(expiry);
   try {
+    if (profile.utmTarget !== 'lead-api') {
+      localStorage.removeItem(key);
+      return null;
+    }
     const raw = localStorage.getItem(key);
     const record = JSON.parse(raw);
     const now = Date.now();
@@ -61,20 +66,18 @@ function stored(grant) {
   return null;
 }
 
-function capture(choice, grant) {
+function capture(_choice, grant, acceptedHere) {
+  const enteredWithGrant = firstNotification && !restored;
+  firstNotification = false;
   if (!grant) {
     clearTimeout(expiry);
-    if (choice !== 'granted') {
-      capturedFor = fallback = null;
-    }
+    fallback = null;
     return;
   }
   const previous = stored(grant);
-  if (grant === capturedFor) {
-    return;
-  }
-  capturedFor = grant;
-  const params = grant.decidedAt < restoredAt ? null : readCampaign(grant);
+  if (profile.utmTarget !== 'lead-api' || grant.decidedAt === capturedFor) {return;}
+  capturedFor = grant.decidedAt;
+  const params = acceptedHere || enteredWithGrant ? readCampaign(grant) : null;
   if (!params || fields.every(key => params[key] === previous?.params[key])) {
     return;
   }
@@ -98,7 +101,7 @@ function forForm(grant) {
 }
 
 window.__ZVENFIT_ATTRIBUTION = Object.freeze({ forForm });
-if (consent && profile?.utmTarget === 'lead-api') {
+if (consent) {
   consent.subscribe(capture);
   addEventListener('storage', event => {
     if (event.key === key || event.key === null) {

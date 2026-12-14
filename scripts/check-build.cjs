@@ -250,4 +250,4 @@ if (notFound.includes('application/ld+json')) {
 
 console.log(`check-build: OK (${files.length} dist files)`);
 
-checkAnalytics(distDir, consentProfile(testProfile), process.env.ASSET_VERSION, testProfile);
+checkAnalytics(distDir, consentProfile(testProfile), undefined, testProfile);

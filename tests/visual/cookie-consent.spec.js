@@ -1,11 +1,22 @@
 'use strict';
 
 const path = require('node:path');
-const { consentProfile } = require('../../scripts/build-static.cjs');
+const fs = require('node:fs');
+const { createServer } = require('node:http');
+const { once } = require('node:events');
+const { consentTestDistDir } = require('../../scripts/build-static.cjs');
 const { test, expect, chromium } = require('@playwright/test');
 
 const consentKey = 'zvenfit_estetika_consent';
 const attrKey = 'zvenfit_estetika_attribution_v2';
+const offProfile = {
+  version: null, ttlDays: null, counterId: null, metrikaEnabled: false, utmTarget: 'off',
+  attributionTtlDays: null, campaigns: [], goals: {}, metrikaStorageKeys: [], metrikaCookies: [],
+};
+const routeFiles = new Map([['/', 'index.html'], ['/form/', 'form/index.html'], ['/404.html', '404.html'],
+  ['/privacy/', 'privacy/index.html'], ['/personal-data-processing/', 'personal-data-processing/index.html']]);
+const testProfileTag = /(<script id="zvenfit-cookie-profile" type="application\/json">)[^<]+/;
+const withoutAnalytics = html => html.replace(testProfileTag, (_, opening) => opening + JSON.stringify(offProfile));
 const profile = process.env.ZVENFIT_CONSENT_TEST_PROFILE;
 const ttl = 180 * 86400000;
 const campaign = 'utm_source=test&utm_medium=cpc&utm_campaign=consent-test';
@@ -66,6 +77,8 @@ async function intercept(context, baseURL, options = {}) {
   if (!networkAudits.has(info)) networkAudits.set(info, []);
   networkAudits.get(info).push(requests);
   const origin = new URL(baseURL).origin;
+  const assets = new Map(['js', 'css'].flatMap(dir => fs.readdirSync(path.join(consentTestDistDir, dir))
+    .map(file => ['/' + dir + '/' + file, dir === 'js' ? 'script' : 'stylesheet'])));
   const localVendor = {
     'jquery-3.5.1.min.js': 'node_modules/jquery/dist/jquery.min.js',
     'imask-7.6.1.min.js': 'node_modules/imask/dist/imask.min.js',
@@ -90,7 +103,12 @@ async function intercept(context, baseURL, options = {}) {
       }
       return route.fulfill({ status: 204 });
     }
-    if (url.origin === origin) return route.continue();
+    if (url.origin === origin && method === 'GET' && (
+      (type === 'document' && request.isNavigationRequest() && routeFiles.has(url.pathname)) ||
+      (assets.get(url.pathname) === type && /^\?v=asset-[\da-f]{24}$/.test(url.search)) ||
+      (type === 'fetch' && url.pathname === '/robots.txt' && !url.search) ||
+      (type === 'other' && url.pathname === '/favicon.ico' && !url.search)
+    )) return route.continue();
     if (type === 'document' && method === 'GET' && request.isNavigationRequest() && requests.nativeLinks.has(raw)) {
       requests.links.push(raw);
       return route.fulfill({ contentType: 'text/plain', body: 'Тестовая навигация' });
@@ -168,6 +186,7 @@ async function assertOptionalStorageUnused(page, verdict = null) {
     if (area === 'cookie') {
       return method === 'setItem' && /; Max-Age=0; Path=\/$/.test(key) && cookies.includes(key.split('=')[0]);
     }
+    if (area === 'local' && key === consentKey + '_refusal') return method !== 'setItem';
     if (method === 'removeItem') return keys.includes(key);
     if (area !== 'local' || key !== consentKey) return false;
     return method === 'getItem' || (verdict !== null && method === 'setItem' && JSON.parse(value).choice === verdict);
@@ -269,6 +288,14 @@ test('E02 invalid records and storage exceptions fail closed', async ({ page, co
     expect(await page.evaluate(() => window.__ZVENFIT_ATTRIBUTION.forForm(window.__ZVENFIT_COOKIE_CONSENT.getGrant()))).toBeNull();
     await assertOptionalStorageUnused(page);
   }
+  await page.evaluate(({ consentKey, record }) => {
+    localStorage.removeItem(consentKey);
+    localStorage.setItem(consentKey + '_refusal', JSON.stringify(record));
+  }, { consentKey, record });
+  await page.reload();
+  await expect(panel(page)).toBeVisible();
+  expect(await choice(page)).toBeNull();
+
   await page.evaluate(({ consentKey, record }) => localStorage.setItem(consentKey, JSON.stringify(record)), { consentKey, record });
   await page.addInitScript(() => {
     Storage.prototype.setItem = () => { throw new Error('read only'); };
@@ -335,7 +362,8 @@ test('E03/E08 resumes a cached page after browser data is reset without sending 
     const otherHit = other.waitForResponse('https://mc.yandex.ru/fixture/hit');
     await other.goto('/form/');
     await otherHit;
-    await other.evaluate(key => localStorage.removeItem(key), consentKey);
+    const devtools = await context.newCDPSession(other);
+    await devtools.send('Storage.clearDataForOrigin', { origin: baseURL, storageTypes: 'cookies,local_storage' });
     const before = observed.tracker.length;
     await page.goBack({ waitUntil: 'commit' });
     await expect.poll(() => page.evaluate(() => window.pageShows)).toEqual([false, true]);
@@ -396,6 +424,10 @@ test('E04 revocation cleans exact storage keys and disables pending SDK retries'
   expect(await page.evaluate(() => [localStorage.getItem('unrelated'), sessionStorage.getItem('unrelated')])).toEqual(['fixture', 'fixture']);
   await page.clock.fastForward(30000);
   expect(await page.evaluate(() => window.metrikaCalls.slice(window.callsAtRefusal))).toEqual([[123456, 'destruct']]);
+  const unexpected = baseURL + '/fixture-unexpected';
+  observed.expectedUnexpected.push({ url: unexpected, type: 'fetch' });
+  await page.evaluate(url => fetch(url, { method: 'POST' }).catch(() => {}), unexpected);
+  expect(observed.unexpected).toEqual(observed.expectedUnexpected);
   await page.evaluate(() => fetch('/robots.txt'));
   expect(observed.tracker).toHaveLength(before);
   expect(observed.tracker.some(request => request.url.endsWith('/retry'))).toBe(false);
@@ -403,7 +435,7 @@ test('E04 revocation cleans exact storage keys and disables pending SDK retries'
   await expect(panel(page)).toBeHidden();
   expect(await attribution(page)).toBeNull();
   expect(observed.tracker).toHaveLength(before);
-  expect(observed.unexpected).toEqual([]);
+  expect(observed.unexpected).toEqual(observed.expectedUnexpected);
   expect(observed.api).toEqual([]);
 });
 
@@ -629,6 +661,10 @@ test('E04 clears a replaced grant before the SDK restarts and preserves new shar
   expect(await other.evaluate(() => window.__ZVENFIT_COOKIE_CONSENT.getGrant())).toBeNull();
   expect((await calls(other)).map(call => call[1])).toEqual(['init', 'hit', 'destruct']);
   expect(await other.evaluate(() => sessionStorage.getItem('_ym_retryReqs'))).toBe('old-period');
+  const saved = await choice(other);
+  await revealDecision(other);
+  await allow(other).click();
+  expect(await choice(other)).toEqual(saved);
   await other.evaluate(() => {
     window.restoreRemoval();
     window.dispatchEvent(new Event('pageshow'));
@@ -636,7 +672,8 @@ test('E04 clears a replaced grant before the SDK restarts and preserves new shar
   await expect.poll(async () => (await calls(other)).map(call => call[1])).toEqual(['init', 'hit', 'destruct', 'init']);
   expect(await other.evaluate(() => [sessionStorage.getItem('_ym_retryReqs'), localStorage.getItem('_ym_uid')]))
     .toEqual([null, 'new-period']);
-  expect((await attribution(other)).consentAt).not.toBe(original.decidedAt);
+  if (profile === 'lead-api') expect((await attribution(other)).consentAt).not.toBe(original.decidedAt);
+  else expect(await attribution(other)).toBeNull();
 });
 
 for (const failedRead of [false, true]) {
@@ -672,7 +709,9 @@ for (const failedRead of [false, true]) {
         window.restoreConsentRead = () => { Storage.prototype.getItem = read; };
       }, consentKey);
     }
+    await page.evaluate(() => localStorage.setItem('_ym_retryReqs', 'old-version'));
     await allow(current).click();
+    expect(await current.evaluate(() => localStorage.getItem('_ym_retryReqs'))).toBeNull();
     const consent = await choice(current);
     expect(consent.version).toBe('dev-47-test-v2');
     expect(consent.expiresAt - consent.decidedAt).toBe(90 * 86400000);
@@ -747,8 +786,7 @@ test('E07 removes expired attribution from a superseded version on a direct visi
   }, { consentKey, attrKey, ttl, campaignObject });
   await page.goto('/form/');
   await expect.poll(async () => (await calls(page)).map(call => call[1])).toEqual(['init', 'hit']);
-  if (profile === 'lead-api') expect(await attribution(page)).toBeNull();
-  else expect((await attribution(page)).version).toBe('superseded-version');
+  expect(await attribution(page)).toBeNull();
   await (await fillForm(page, 'lead')).click();
   await expect(page.locator('#tg-send .success-message')).toBeVisible();
   expect(observed.api[0]).not.toHaveProperty('utm');
@@ -762,7 +800,7 @@ for (const disabled of [false, true]) {
         const response = await route.fetch({ maxRedirects: 0 });
         const body = (await response.text()).replace(
           /(<script id="zvenfit-cookie-profile" type="application\/json">)[^<]+/,
-          (_, opening) => opening + JSON.stringify(consentProfile()),
+          (_, opening) => opening + JSON.stringify(offProfile),
         );
         await route.fulfill({ response, body });
       });
@@ -1160,6 +1198,7 @@ test('E08 shares the latest consent across tabs and navigation, then expires wit
   expect(await page.evaluate(() => window.__ZVENFIT_COOKIE_CONSENT.getGrant())).toEqual({ decidedAt: expect.any(Number) });
   await page.clock.fastForward(60000);
   await expect(panel(page)).toBeVisible();
+  expect(await choice(page)).toBeNull();
   expect(await page.evaluate(() => [localStorage.getItem('zvenfit_attribution'), sessionStorage.getItem('zvenfit_attr')])).toEqual([null, null]);
   expect(await page.evaluate(() => window.__ZVENFIT_COOKIE_CONSENT.getGrant())).toBeNull();
 });
@@ -1201,7 +1240,7 @@ test('E09/E13 saves both decisions for exactly 180 days and revisits older versi
 test('E09 disabled production configuration keeps the banner hidden and policy accessible', async ({ page, context, baseURL }) => {
   const observed = await intercept(context, baseURL);
   await monitorStorage(context);
-  const disabled = consentProfile();
+  const disabled = offProfile;
   expect(disabled).toMatchObject({ version: null, counterId: null, metrikaEnabled: false, utmTarget: 'off' });
   for (const route of ['/', '/form/']) {
     await page.route(url => url.origin === baseURL && url.pathname === route, async intercepted => {
@@ -1424,4 +1463,225 @@ test('E11 legal documents and 404 load without a consent or tracker runtime', as
     await expect(page.locator('script[src*="analytics.js"],script[src*="cookie-consent.js"]')).toHaveCount(0);
   }
   expect(observed.tracker).toEqual([]);
+});
+
+test('E11 upgraded forms bypass a populated HTTP cache of older scripts', async ({ page }) => {
+  const legacy = ['/js/utm-attribution.js', '/js/form-client.js'];
+  const cacheHeaders = { 'Content-Type': 'text/javascript', 'Cache-Control': 'public, max-age=31536000, immutable' };
+  const posts = [];
+  let upgraded = false;
+  let oldResponses = 0;
+  const server = createServer(async (request, response) => {
+    const url = new URL(request.url, 'http://127.0.0.1');
+    const { pathname } = url;
+    if (legacy.includes(pathname) && url.search === '?v=playwright') {
+      oldResponses += 1;
+      response.writeHead(200, cacheHeaders).end('window.cachedLegacyAsset = true;');
+    } else if (routeFiles.has(pathname)) {
+      const body = upgraded ? withoutAnalytics(fs.readFileSync(path.join(consentTestDistDir, routeFiles.get(pathname)), 'utf8'))
+        : '<!doctype html>' + legacy.map(src => '<script src="' + src + '?v=playwright"></script>').join('');
+      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }).end(body);
+    } else if (pathname === '/fixture-lead' && request.method === 'POST') {
+      let body = '';
+      for await (const chunk of request) body += chunk;
+      posts.push(JSON.parse(body));
+      response.writeHead(202, { 'Content-Type': 'application/json' }).end(JSON.stringify(accepted.json));
+    } else if (/^\/(js|css)\/[\w.-]+$/.test(pathname) && fs.existsSync(path.join(consentTestDistDir, pathname))) {
+      const body = fs.readFileSync(path.join(consentTestDistDir, pathname), 'utf8').replace(apiUrl, '/fixture-lead');
+      response.writeHead(200, pathname.endsWith('.css') ? { 'Content-Type': 'text/css' } : cacheHeaders).end(body);
+    } else {
+      response.writeHead(404).end();
+    }
+  });
+  try {
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const origin = 'http://127.0.0.1:' + server.address().port;
+    for (const route of ['/', '/form/']) {
+      await page.goto(origin + route);
+      expect(await page.evaluate(() => window.cachedLegacyAsset)).toBe(true);
+    }
+    expect(oldResponses).toBe(legacy.length);
+
+    upgraded = true;
+    for (const [route, kind] of [['/', 'newsletter'], ['/form/', 'lead']]) {
+      await page.goto(origin + route + '?' + campaign + '&yclid=synthetic');
+      expect(await page.evaluate(() => window.cachedLegacyAsset)).toBeUndefined();
+      expect(await page.evaluate(() => window.__ZVENFIT_COOKIE_CONSENT.getGrant())).toBeNull();
+      await (await fillForm(page, kind)).press('Enter');
+      await expect(page.locator((kind === 'lead' ? '#tg-send' : '#newsletter-send') + ' .success-message')).toBeVisible();
+      expect(posts.at(-1)).not.toHaveProperty('utm');
+      expect(await page.evaluate(() => [localStorage.getItem('zvenfit_attribution'),
+        sessionStorage.getItem('zvenfit_attribution'), document.cookie])).toEqual([null, null, '']);
+    }
+    expect(posts).toHaveLength(2);
+    expect(oldResponses).toBe(legacy.length);
+  } finally {
+    await page.close();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('E04 remembers a refusal across a reload when the decision key cannot be read or written', async ({ page, context, baseURL }) => {
+  const observed = await intercept(context, baseURL);
+  await page.goto('/form/');
+  await allow(page).click();
+  await expect.poll(async () => (await calls(page)).map(call => call[1])).toEqual(['init', 'hit']);
+  await page.evaluate(key => {
+    for (const method of ['getItem', 'setItem']) {
+      const original = Storage.prototype[method];
+      Storage.prototype[method] = function (name, ...values) {
+        if (name === key) throw new Error('decision temporarily unavailable');
+        return original.call(this, name, ...values);
+      };
+    }
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, consentKey);
+  await deny(page).click();
+  const before = observed.tracker.length;
+  await page.reload();
+  await expect(panel(page)).toBeHidden();
+  expect((await choice(page)).choice).toBe('denied');
+  expect(await calls(page)).toEqual([]);
+  expect(observed.tracker).toHaveLength(before);
+});
+
+test('E04 late SDK data is cleared after browser reset and refusal', async ({ page, context, baseURL }) => {
+  const sdk = deferred();
+  const observed = await intercept(context, baseURL, { sdk, sdkResponse: () => ({
+    contentType: 'application/javascript',
+    body: "localStorage.setItem('_ym_retryReqs', 'fixture'); document.cookie = '_ym_uid=fixture; Path=/';" +
+      'window.sdkExecuted = true; window.ym = () => {};',
+  }) });
+  await page.goto('/form/');
+  await allow(page).click();
+  await expect.poll(() => observed.tracker.length).toBe(1);
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Storage.clearDataForOrigin', { origin: baseURL, storageTypes: 'cookies,local_storage' });
+  await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+  await expect(deny(page)).toBeVisible();
+  sdk.resolve();
+  await page.waitForFunction(() => window.sdkExecuted);
+  await deny(page).click();
+  expect(await page.evaluate(() => localStorage.getItem('_ym_retryReqs'))).toBeNull();
+  expect(await context.cookies()).toEqual([]);
+  expect(observed.tracker).toHaveLength(1);
+});
+
+test('E04 clears a failed shared cleanup before a later explicit grant starts the SDK', async ({ page, context, baseURL }) => {
+  await intercept(context, baseURL);
+  await page.goto('/form/');
+  await allow(page).click();
+  await expect.poll(async () => (await calls(page)).map(call => call[1])).toEqual(['init', 'hit']);
+  await page.evaluate(() => {
+    localStorage.setItem('_ym_retryReqs', 'previous-period');
+    const remove = Storage.prototype.removeItem;
+    Storage.prototype.removeItem = function (key) {
+      if (this === localStorage && key === '_ym_retryReqs') throw new Error('temporarily unavailable');
+      return remove.call(this, key);
+    };
+    window.restoreRemoval = () => { Storage.prototype.removeItem = remove; };
+  });
+  const second = await context.newPage();
+  await second.goto('/form/');
+  await revealDecision(second);
+  // Change the shared decision while the first tab cannot remove the previous queue.
+  await second.evaluate(key => {
+    const current = JSON.parse(localStorage.getItem(key));
+    localStorage.setItem(key, JSON.stringify({ ...current, choice: 'denied' }));
+  }, consentKey);
+  await expect.poll(async () => (await calls(page)).at(-1)).toEqual([123456, 'destruct']);
+  await page.evaluate(() => window.restoreRemoval());
+  await revealDecision(page);
+  await allow(page).click();
+  await expect.poll(async () => (await calls(page)).at(-1)?.[1]).toBe('init');
+  expect(await page.evaluate(() => localStorage.getItem('_ym_retryReqs'))).toBeNull();
+});
+
+test('E07 expired UTM stay empty after a temporary consent read failure', async ({ page, context, baseURL }) => {
+  const observed = await intercept(context, baseURL);
+  await page.clock.install();
+  await page.goto('/?' + campaign);
+  await allow(page).click();
+  if (profile === 'lead-api') expect(await attribution(page)).toMatchObject({ params: campaignObject });
+  await page.clock.fastForward(8 * 86400000);
+  expect(await attribution(page)).toBeNull();
+  const before = await choice(page);
+  await page.evaluate(key => {
+    const read = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (name) {
+      if (name === key) throw new Error('temporary read failure');
+      return read.call(this, name);
+    };
+    document.dispatchEvent(new Event('visibilitychange'));
+    Storage.prototype.getItem = read;
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, consentKey);
+  expect(await choice(page)).toEqual(before);
+  expect(await attribution(page)).toBeNull();
+  await (await fillForm(page, 'newsletter')).press('Enter');
+  await expect(page.locator('#newsletter-send .success-message')).toBeVisible();
+  expect(observed.api[0]).not.toHaveProperty('utm');
+});
+
+test('E08 a passive tab cannot replace the campaign of a tab giving consent', async ({ page, context, baseURL }) => {
+  const observed = await intercept(context, baseURL);
+  await page.goto('/form/?' + campaign);
+  const other = await context.newPage();
+  const chosen = 'utm_source=test&utm_medium=email&utm_campaign=newsletter&utm_content=link';
+  await other.goto('/?' + chosen);
+  await allow(other).click();
+  await expect(panel(page)).toBeHidden();
+  await (await fillForm(other, 'newsletter')).press('Enter');
+  await expect(other.locator('#newsletter-send .success-message')).toBeVisible();
+  if (profile === 'lead-api') {
+    const expected = Object.fromEntries(new URLSearchParams(chosen));
+    expect((await attribution(page)).params).toEqual(expected);
+    expect(observed.api[0].utm).toEqual(expected);
+  } else {
+    expect(observed.api[0]).not.toHaveProperty('utm');
+  }
+});
+
+test('E10 keyboard users can see each active contact option with the banner present', async ({ page, context, baseURL }) => {
+  await intercept(context, baseURL);
+  for (const viewport of [{ width: 844, height: 390 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto('/form/');
+    await expect(panel(page)).toBeVisible();
+    const combo = page.getByRole('combobox');
+    await combo.focus();
+    for (const name of ['Позвонить', 'Написать в WhatsApp', 'Написать в Макс', 'Написать в Telegram']) {
+      await page.keyboard.press('ArrowDown');
+      const option = page.getByRole('option', { name, exact: true });
+      await expect(option).toHaveClass(/active/);
+      expect(await option.evaluate(element => {
+        const rect = element.getBoundingClientRect();
+        return element.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+      })).toBe(true);
+    }
+  }
+});
+
+test('E03 hiding the banner does not count as a scroll-depth crossing', async ({ page, context, baseURL }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await intercept(context, baseURL);
+  await page.goto('/');
+  const initial = await page.evaluate(() => {
+    const height = document.documentElement.scrollHeight;
+    window.scrollTo({ top: height / 2 - window.innerHeight - 8, behavior: 'instant' });
+    return window.scrollY;
+  });
+  await allow(page).click();
+  await expect.poll(async () => (await calls(page)).map(call => call[1])).toContain('hit');
+  expect(await page.evaluate(y => window.scrollY === y &&
+    (window.scrollY + window.innerHeight) / document.documentElement.scrollHeight > 0.5, initial)).toBe(true);
+  await page.evaluate(() => window.scrollBy({ top: 6, behavior: 'instant' }));
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  expect((await calls(page)).filter(call => call[2] === 'scroll_depth')).toEqual([]);
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight * 0.7, behavior: 'instant' }));
+  await expect.poll(async () => (await calls(page)).filter(call => call[2] === 'scroll_depth')).toHaveLength(1);
 });

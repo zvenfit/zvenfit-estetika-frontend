@@ -32,11 +32,17 @@ function checkPageAssets(html, distDir, page) {
     const attributes = markup.matchAll(/([^\s"'<>/=]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g);
     for (const [, attribute, doubleQuoted, singleQuoted, bare] of attributes) {
       const name = attribute.toLowerCase();
-      const value = decodeAttribute(doubleQuoted ?? singleQuoted ?? bare).replace(/[\t\r\n]/g, '');
+      const value = decodeAttribute(doubleQuoted ?? singleQuoted ?? bare);
       if (trackerPattern.test(value)) throw new Error('analytics tracker reference: ' + page);
-      if (name === 'srcdoc') localScripts.push(...checkPageAssets(value, distDir, page));
+      if (name === 'srcdoc') {
+        localScripts.push(...checkPageAssets(value, distDir, page));
+        continue;
+      }
       if (!/^(?:href|src|srcset|imagesrcset|data-src|poster|ping|action|formaction|data|xlink:href|content)$/.test(name)) continue;
-      for (const candidate of value.split(/[\t\n\f\r ,;]+/)) {
+      const candidates = name.endsWith('srcset') ? value.split(',').map(entry => entry.trim().split(/\s+/)[0])
+        : name === 'ping' ? value.trim().split(/\s+/)
+        : name === 'content' ? [value.replace(/^\s*\d+\s*;\s*url\s*=\s*/i, '')] : [value];
+      for (const candidate of candidates) {
         if (!URL.canParse(candidate, base)) continue;
         const url = new URL(candidate, base);
         if (trackerPattern.test(url.href)) throw new Error('analytics tracker reference: ' + page);

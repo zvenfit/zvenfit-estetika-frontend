@@ -5,7 +5,10 @@
     return;
   }
   const { version, ttlDays, counterId, utmTarget, metrikaStorageKeys, metrikaCookies } = profile;
+  const SHARED = 'localStorage';
+  const TAB = 'sessionStorage';
   const key = 'zvenfit_estetika_consent';
+  const refusalKey = key + '_refusal';
   const probeKey = key + '_probe_' + Math.random().toString(36).slice(2);
   const day = 86400000;
   const ttl = ttlDays * day;
@@ -14,7 +17,7 @@
   let choice = 'undecided';
   let grant = null;
   let period = null;
-  let timer, pendingRefusal, started, suspended, storageFailed, ending;
+  let timer, pendingRefusal, acceptedAt, suspended, storageFailed, ending;
   let localDirty = null, sharedDirty = true, legacyDirty = true;
   let panel, main, status;
 
@@ -29,23 +32,21 @@
   }
 
   function wipe(storage, legacy) {
-    let removed = true;
-    for (const key of legacy ? keys.slice(0, 2) : keys) {
-      removed = erase(storage, key) && removed;
+    return (legacy ? keys.slice(0, 2) : keys).map(key => erase(storage, key)).every(Boolean);
+  }
+
+  function wipeShared(legacy) {
+    let removed = wipe(SHARED, legacy);
+    for (const { name, path, domain } of legacy ? cookies.slice(0, 1) : cookies) {
+      try { document.cookie = name + '=; Max-Age=0; Path=' + path + (domain ? '; Domain=' + domain : ''); } catch { removed = false; }
     }
     return removed;
   }
 
   function cleanShared(saved = safeRecord()) {
+    if (saved === undefined) { return; }
     const legacy = saved?.choice === 'granted';
-    if (saved === undefined || legacy && !legacyDirty) {
-      return;
-    }
-    let removed = wipe('localStorage', legacy);
-    for (const { name, path, domain } of legacy ? cookies.slice(0, 1) : cookies) {
-      try { document.cookie = name + '=; Max-Age=0; Path=' + path + (domain ? '; Domain=' + domain : ''); } catch { removed = false; }
-    }
-    legacyDirty = !removed;
+    if (!legacy || legacyDirty) { legacyDirty = !wipeShared(legacy); }
     sharedDirty = legacy || legacyDirty;
   }
 
@@ -54,15 +55,20 @@
   }
 
   function readRecord() {
-    const record = decode(localStorage.getItem(key));
+    const raw = localStorage.getItem(key);
+    const record = decode(raw);
     const { choice, decidedAt, expiresAt } = record || {};
     const now = Date.now();
     const lifetime = expiresAt - decidedAt;
-    return typeof record?.version === 'string' && record.version.trim() && Object.keys(record).length === 4 &&
+    const valid = typeof record?.version === 'string' && record.version.trim() && Object.keys(record).length === 4 &&
       (choice === 'granted' || choice === 'denied') &&
       Number.isSafeInteger(decidedAt) && decidedAt > 0 && decidedAt <= now &&
-      Number.isSafeInteger(expiresAt) && expiresAt > now &&
-      (record.version === version ? lifetime === ttl : lifetime % day === 0) ? record : null;
+      Number.isSafeInteger(expiresAt) && lifetime > 0 &&
+      (record.version === version ? lifetime === ttl : lifetime % day === 0);
+    if (valid && expiresAt <= now && localStorage.getItem(key) === raw) {
+      erase(SHARED, key);
+    }
+    return valid && expiresAt > now ? record : null;
   }
 
   function safeRecord() {
@@ -81,7 +87,7 @@
   }
 
   function notify(listener) {
-    try { listener(choice, grant); } catch { /* Continue notifying. */ }
+    try { listener(choice, grant, grant?.decidedAt === acceptedAt); } catch { /* Continue notifying. */ }
   }
 
   function show() {
@@ -97,14 +103,11 @@
   }
 
   function publish(nextChoice, nextGrant) {
-    if (nextChoice !== choice || nextGrant !== grant) {
-      choice = nextChoice;
-      grant = nextGrant;
-      listeners.forEach(notify);
-    }
-    if (enabled) {
-      show();
-    }
+    const changed = nextChoice !== choice || nextGrant !== grant;
+    choice = nextChoice;
+    grant = nextGrant;
+    if (enabled) { show(); }
+    if (changed) { listeners.forEach(notify); }
   }
 
   function persist(key, raw) {
@@ -122,20 +125,23 @@
   }
 
   function refresh(checkWritable = false, revokedAt) {
-    if (!started || suspended || ending) {
-      return null;
-    }
+    if (!panel || suspended || ending) { return null; }
     let record;
     if (!storageFailed || checkWritable) {
       try {
         record = readRecord();
-        if (pendingRefusal && (!record || record.version === version && record.decidedAt <= pendingRefusal.decidedAt)) {
+        const fallback = localStorage.getItem(refusalKey);
+        pendingRefusal ||= decode(fallback);
+        if (pendingRefusal?.choice === 'denied' && pendingRefusal.expiresAt > Date.now() &&
+            (!record || record.version === pendingRefusal.version && record.decidedAt <= pendingRefusal.decidedAt)) {
           persist(key, JSON.stringify(pendingRefusal));
           record = readRecord();
           sharedDirty = true;
         }
+        if (fallback) { erase(SHARED, refusalKey); }
         pendingRefusal = null;
-        if (record?.version === version && record.choice === 'granted' && (checkWritable || period?.decidedAt !== record.decidedAt)) {
+        if (record?.version === version && record.choice === 'granted' &&
+            (checkWritable || period?.decidedAt !== record.decidedAt)) {
           verifyWritable();
           record = readRecord();
         }
@@ -150,10 +156,8 @@
     if (period && (!granted || revokedAt === period.decidedAt || period.decidedAt !== record.decidedAt)) {
       endPeriod(granted ? 'undecided' : next);
     }
-    localDirty ??= !granted || !wipe('sessionStorage', true);
-    if (localDirty) {
-      localDirty = !wipe('sessionStorage');
-    }
+    localDirty ??= !granted || !wipe(TAB, true);
+    localDirty &&= !wipe(TAB);
     sharedDirty ||= storageFailed || record?.choice === 'granted';
     if (sharedDirty) {
       cleanShared(record?.choice === 'granted' ? record : undefined);
@@ -163,29 +167,27 @@
     }
     if (record !== undefined) {
       clearTimeout(timer);
-      const remaining = record?.expiresAt - Date.now();
-      if (remaining > 0) {
-        timer = setTimeout(() => refresh(true), Math.min(2 ** 31 - 1, remaining));
+      if (record) {
+        timer = setTimeout(() => refresh(true), Math.min(2 ** 31 - 1, record.expiresAt - Date.now()));
       }
     }
     publish(granted && !period ? 'undecided' : next, period);
     return grant;
   }
 
-  function close(event) {
-    if (event?.detail === 0 || panel.contains(document.activeElement)) {
+  function restoreFocus(event) {
+    if (!event.detail || panel.contains(document.activeElement)) {
       main.focus({ preventScroll: true });
     }
-    show();
   }
 
   function decide(next, event) {
-    const current = !storageFailed && safeRecord();
+    const current = safeRecord();
+    if (next === 'denied') { sharedDirty = true; }
     if (current?.version === version && current.choice === next) {
-      refresh();
-      if (choice === next) {
-        return close(event);
-      }
+      refresh(true);
+      if (choice === next && !localDirty) { restoreFocus(event); }
+      return;
     }
     const decidedAt = Date.now();
     const record = { version, choice: next, decidedAt, expiresAt: decidedAt + ttl };
@@ -195,30 +197,31 @@
       endPeriod('denied');
     }
     try {
+      if (next === 'granted' && (current === undefined ||
+          JSON.stringify(safeRecord()) !== JSON.stringify(current) || !wipeShared(false))) {
+        throw new Error();
+      }
       persist(key, JSON.stringify(record));
+      acceptedAt = next === 'granted' ? decidedAt : undefined;
       pendingRefusal = null;
+      erase(SHARED, refusalKey);
       storageFailed = false;
       refresh();
-      if (!storageFailed && !localDirty) {
-        close(event);
-      }
+      if (!storageFailed && !localDirty) { restoreFocus(event); }
     } catch {
       storageFailed = true;
       if (period) {
         endPeriod('undecided');
       }
-      if (localDirty) {
-        localDirty = !wipe('sessionStorage');
-      }
-      const saved = safeRecord();
-      if (saved?.choice === 'granted' && saved.version === version && saved.decidedAt <= decidedAt) {
-        erase('localStorage', key);
-      }
       if (pendingRefusal) {
-        sharedDirty = true;
-        cleanShared();
+        const saved = safeRecord();
+        if (saved === undefined) {
+          try { persist(refusalKey, JSON.stringify(pendingRefusal)); } catch { /* Retry in this document. */ }
+        } else if (saved?.choice === 'granted' && saved.version === version && saved.decidedAt <= decidedAt) {
+          erase(SHARED, key);
+        }
       }
-      show();
+      refresh();
     }
   }
 
@@ -236,14 +239,10 @@
 
   function start() {
     panel = document.getElementById('cookie-consent');
-    if (!panel) {
-      return;
-    }
-    if (enabled) {
-      bindPanel();
-    }
+    if (!panel) { return; }
+    if (enabled) { bindPanel(); }
     addEventListener('storage', event => {
-      if (event.key !== key && event.key !== null) {
+      if (event.key !== key && event.key !== refusalKey && event.key !== null) {
         return;
       }
       const previous = decode(event.oldValue);
@@ -263,21 +262,21 @@
       suspended = false;
       refresh(true);
     });
-    started = true;
     refresh(true);
-    if (choice === 'undecided') {
-      listeners.forEach(notify);
-    }
+    if (choice === 'undecided') { listeners.forEach(notify); }
   }
 
   window.__ZVENFIT_COOKIE_CONSENT = Object.freeze({
     getGrant: () => refresh(),
+    cleanInactive() {
+      if (!refresh()) {
+        localDirty = sharedDirty = true;
+        refresh();
+      }
+    },
     subscribe(listener) {
       listeners.add(listener);
-      if (started) {
-        notify(listener);
-      }
-      return () => listeners.delete(listener);
+      if (panel) { notify(listener); }
     },
   });
   document.addEventListener('DOMContentLoaded', start, { once: true });
