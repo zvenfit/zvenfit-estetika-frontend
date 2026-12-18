@@ -525,8 +525,6 @@ GitHub адресует уведомление создателю workflow, а �
 | `LEAD_RATE_LIMIT_SECRET` | Случайная строка длиной от 32 символов для HMAC IP (`openssl rand -hex 32`) |
 | `MONIUM_API_KEY` | API key с правом записи direct metrics в Monium; передаётся только функции |
 
-Продакшен-счётчик `111578297` задан в `YANDEX_METRIKA_ID` в [workflow деплоя](../.github/workflows/main.yml).
-
 Переменные репозитория:
 
 | Имя | Значение |
@@ -535,6 +533,7 @@ GitHub адресует уведомление создателю workflow, а �
 | `YC_DEPLOY_SERVICE_ACCOUNT_ID` | ID `zvenfit-estetika-frontend-ci-sa`, связанного с WIF |
 | `YC_YDB_VERIFY_SERVICE_ACCOUNT_ID` | ID отдельного `zvenfit-estetika-ydb-verify-sa`, связанного с той же federation |
 | `YC_STORAGE_SERVICE_ACCOUNT_ID` | ID `zvenfit-estetika-site-storage-sa`; WIF к нему не привязывается |
+| `YANDEX_METRIKA_ID` | Идентификатор продакшен-счётчика Метрики |
 | `ASSET_VERSION` | Необязательная версия для сброса кеша; по умолчанию используется номер запуска workflow |
 | `YC_LEAD_SERVICE_ACCOUNT_ID` | Обязательный ID отдельного runtime SA функции и таймера |
 | `YDB_DATABASE_ID` | Обязательный ID заранее созданной YDB; позволяет изолированному CI обращаться к базе без права перечислять ресурсы каталога |
