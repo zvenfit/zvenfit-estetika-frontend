@@ -27,17 +27,13 @@ document.addEventListener('DOMContentLoaded', function () {
     }
   }
 
-  function getSelectedIndex() {
-    return optionList.findIndex(option => option.getAttribute('aria-selected') === 'true');
-  }
-
   function setOpen(open, activateOption = false) {
     options.style.display = open ? 'block' : 'none';
     selected.setAttribute('aria-expanded', String(open));
 
     if (open && activateOption) {
       options.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-      const selectedIndex = getSelectedIndex();
+      const selectedIndex = optionList.findIndex(option => option.getAttribute('aria-selected') === 'true');
       setActiveOption(selectedIndex >= 0 ? selectedIndex : 0);
     } else if (!open) {
       setActiveOption(-1);
@@ -70,10 +66,12 @@ document.addEventListener('DOMContentLoaded', function () {
     }
   }
 
-  selected.addEventListener('click', function () {
-    const shouldOpen = options.style.display !== 'block';
-    setOpen(shouldOpen, shouldOpen);
-  });
+  function toggle() {
+    const open = options.style.display !== 'block';
+    setOpen(open, open);
+  }
+
+  selected.addEventListener('click', toggle);
 
   document.addEventListener('click', function (event) {
     if (!event.target.closest('.custom-select')) {
@@ -89,7 +87,7 @@ document.addEventListener('DOMContentLoaded', function () {
   });
 
   selected.addEventListener('keydown', function (event) {
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' || event.key === 'Tab') {
       setOpen(false);
       return;
     }
@@ -100,10 +98,6 @@ document.addEventListener('DOMContentLoaded', function () {
       } else if (optionList[currentIndex]) {
         selectOption(optionList[currentIndex]);
       }
-      return;
-    }
-    if (event.key === 'Tab') {
-      setOpen(false);
       return;
     }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
@@ -122,8 +116,7 @@ document.addEventListener('DOMContentLoaded', function () {
   if (label) {
     label.addEventListener('click', function (event) {
       event.stopPropagation();
-      const shouldOpen = options.style.display !== 'block';
-      setOpen(shouldOpen, shouldOpen);
+      toggle();
       selected.focus();
     });
   }

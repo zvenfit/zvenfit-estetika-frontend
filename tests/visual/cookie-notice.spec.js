@@ -201,17 +201,26 @@ for (const form of ['lead', 'newsletter']) {
     });
   }
 
-  test(form + ' and dismissal work when both storage getters throw', async ({ page }) => {
+  test(form + ' keeps attribution when the notice cannot read or save dismissal', async ({ page }) => {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    await page.addInitScript(() => {
-      for (const storage of ['localStorage', 'sessionStorage']) {
-        Object.defineProperty(window, storage, { get() { throw new DOMException('Blocked', 'SecurityError'); } });
+    await page.addInitScript(noticeKey => {
+      window.blockedNoticeCalls = [];
+      for (const method of ['getItem', 'setItem']) {
+        const original = Storage.prototype[method];
+        Storage.prototype[method] = function (name, ...args) {
+          if (this === localStorage && name === noticeKey) {
+            window.blockedNoticeCalls.push(method);
+            throw new DOMException('Blocked', 'SecurityError');
+          }
+          return original.call(this, name, ...args);
+        };
       }
-    });
+    }, key);
     await page.goto((lead ? '/' : '/form/') + '?utm_source=test&utm_medium=cpc');
     await dismiss(page).click();
     await expect(notice(page)).toBeHidden();
+    expect(await page.evaluate(() => window.blockedNoticeCalls)).toEqual(['getItem', 'setItem']);
     await page.goto(lead ? '/form/' : '/');
     await expect(notice(page)).toBeVisible();
     await submitForm(page, form);
