@@ -33,6 +33,7 @@ for (const width of [992, 1440, 1920]) {
 
     await page.goto('/');
     await expect(page.locator('.equipment .w-slider')).toHaveAttribute('role', 'region');
+    await expect(page.locator('main > .divider:has(+ .activity)')).toBeVisible();
     const form = page.locator('#wf-form-Form');
     const submit = form.locator('[type="submit"]');
     await submit.evaluate(element => element.scrollIntoView({ block: 'center' }));
