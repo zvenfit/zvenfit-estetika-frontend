@@ -792,6 +792,12 @@
   height: 800px;
 }
 
+/* Contain the second slide even when the Webflow stylesheet is unavailable. */
+.equipment .w-slider-mask {
+  height: 100%;
+  overflow: hidden;
+}
+
 .activity {
   width: 100%;
   max-width: 1400px;

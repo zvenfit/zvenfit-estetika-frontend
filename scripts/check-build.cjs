@@ -214,6 +214,21 @@ if (!formPage.includes('Выберите способ связи')) {
 }
 
 const homePage = read('index.html');
+const homeClasses = [...homePage.matchAll(/\sclass\s*=\s*["']([^"']*)["']/gi)]
+  .flatMap(match => match[1].split(/\s+/));
+if (homeClasses.includes('fitness') || homeClasses.includes('fitness-block')) {
+  throw new Error('check-build: the archived fitness promotion is back on the home page');
+}
+if (/<a\b[^>]*\shref\s*=\s*["'](?:https?:)?\/\/(?:www\.)?zvenfit\.ru(?:[/?#]|["'])/i.test(homePage)) {
+  throw new Error('check-build: the home page must not link to the fitness club');
+}
+const equipment = homeClasses.indexOf('equipment');
+const newsletter = homeClasses.indexOf('activity');
+if (equipment < 0 || newsletter <= equipment ||
+    homeClasses.slice(equipment, newsletter).filter(name => name === 'divider').length !== 1) {
+  throw new Error('check-build: expected one divider between the equipment and newsletter sections');
+}
+
 if (!homePage.includes('<label class="visually-hidden" for="phone">Номер телефона</label>')) {
   throw new Error('check-build: newsletter phone input has no accessible label');
 }
