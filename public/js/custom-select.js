@@ -114,6 +114,7 @@ document.addEventListener('DOMContentLoaded', function () {
     if (wasOpen) {
       setActiveOption((currentIndex + direction + optionList.length) % optionList.length);
     }
+    optionList[currentIndex]?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
   });
 
   const label = document.getElementById('contact-method-label');

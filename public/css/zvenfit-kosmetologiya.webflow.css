@@ -2423,7 +2423,7 @@
     pointer-events: none;
     position: fixed;
     right: 12px;
-    bottom: max(12px, env(safe-area-inset-bottom));
+    bottom: var(--cookie-space, max(12px, env(safe-area-inset-bottom)));
     transform: translateY(8px);
     transition: opacity 180ms ease, transform 180ms ease;
   }
@@ -2493,6 +2493,71 @@ body > .footer {
   body > .footer {
     width: calc(100% - 24px);
     max-width: 350px;
+  }
+}
+
+.cookie-notice {
+  position: fixed;
+  z-index: 99;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  max-width: min(35rem, calc(100% - 24px));
+  max-height: min(50dvh, max(80px, 100dvh - 210px));
+  overflow: auto;
+  color: var(--black);
+  background: var(--beige);
+  border: 1px solid var(--powder);
+  border-radius: 5px;
+  padding: 16px;
+  font: 1rem/1.45 Involve, Arial, sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.cookie-notice p {
+  margin: 0 0 12px;
+}
+
+.cookie-notice a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.cookie-notice button {
+  width: 100%;
+  min-height: 44px;
+  padding: 6px;
+  border: 1px solid var(--black);
+  border-radius: 5px;
+  color: var(--black);
+  background: var(--white);
+  font: inherit;
+  cursor: pointer;
+}
+
+.cookie-notice button:hover {
+  background: var(--pink);
+}
+
+html:has(.cookie-notice:not([hidden])) {
+  --cookie-space: calc(var(--cookie-height, 0px) + 12px + max(12px, env(safe-area-inset-bottom)));
+  scroll-padding-top: 80px;
+  scroll-padding-bottom: calc(var(--cookie-space) + var(--booking-clearance, 0px));
+}
+
+body:has(> .cookie-notice:not([hidden])) {
+  padding-bottom: var(--cookie-space);
+}
+
+@media (max-width: 767px) {
+  html:has(.mobile-booking-cta.is-visible) {
+    --booking-clearance: 60px;
+  }
+
+  .cookie-notice {
+    left: max(12px, env(safe-area-inset-left));
+    max-width: none;
+    padding: 12px;
   }
 }
 

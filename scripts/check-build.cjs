@@ -36,6 +36,7 @@ for (const rel of [
   'personal-data-processing/index.html',
   'css/zvenfit-kosmetologiya.webflow.min.css',
   'css/legal-documents.min.css',
+  'js/cookie-notice.js',
 ]) read(rel);
 
 const files = walk(distDir);
@@ -131,6 +132,15 @@ for (const rel of ['index.html', 'form/index.html']) {
   const html = read(rel);
   if (html.includes('__LEAD_API_URL__') || html.includes('__ASSET_VERSION__')) {
     throw new Error(`check-build: unresolved placeholders in ${rel}`);
+  }
+
+  const notice = html.match(/<section\b[^>]*data-cookie-consent[^>]*>[\s\S]*?<\/section>/)?.[0];
+  if (
+    !notice || !html.includes('/js/cookie-notice.js?v=') ||
+    (notice.match(/<button\b/g) || []).length !== 1 ||
+    !notice.includes('data-cookie-dismiss>Понятно</button>')
+  ) {
+    throw new Error(`check-build: ${rel} is missing the informational cookie notice or its versioned script`);
   }
 
   if (html.includes('unpkg.com/imask')) {
