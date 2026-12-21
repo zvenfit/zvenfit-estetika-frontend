@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { Script } = require('node:vm');
-const { checkHome } = require('./check-markup.cjs');
+const { checkHome, checkNotice } = require('./check-markup.cjs');
 
 const rootDir = path.join(__dirname, '..');
 const distDir = path.join(rootDir, 'dist');
@@ -135,14 +135,7 @@ for (const rel of ['index.html', 'form/index.html']) {
     throw new Error(`check-build: unresolved placeholders in ${rel}`);
   }
 
-  const notice = html.match(/<section\b[^>]*data-cookie-consent[^>]*>[\s\S]*?<\/section>/)?.[0];
-  if (
-    !notice || !html.includes('/js/cookie-notice.js?v=') ||
-    (notice.match(/<button\b/g) || []).length !== 1 ||
-    !notice.includes('data-cookie-dismiss>Понятно</button>')
-  ) {
-    throw new Error(`check-build: ${rel} is missing the informational cookie notice or its versioned script`);
-  }
+  checkNotice(html, rel);
 
   if (html.includes('unpkg.com/imask')) {
     throw new Error(`check-build: ${rel} loads IMask from unpkg`);

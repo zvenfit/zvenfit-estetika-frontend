@@ -25,4 +25,24 @@ function checkHome(html) {
   }
 }
 
-module.exports = { checkHome };
+function checkNotice(html, page) {
+  const { document } = parseHTML(html);
+  const notices = document.querySelectorAll('[data-cookie-consent]');
+  const buttons = document.querySelectorAll('[data-cookie-consent] button');
+  const button = buttons[0];
+  if (notices.length !== 1 || buttons.length !== 1 ||
+      !button.matches('button[type="button"][data-cookie-dismiss]') ||
+      button.matches('[hidden], [disabled], [aria-disabled="true"]') ||
+      button.textContent.trim() !== 'Понятно') {
+    throw new Error(`check-build: ${page} must have a single enabled notice dismiss button`);
+  }
+  const versioned = [...document.querySelectorAll('script[src]')].some(script => {
+    const [file, query] = script.getAttribute('src').split('?');
+    return file === '/js/cookie-notice.js' && new URLSearchParams(query).get('v');
+  });
+  if (!versioned) {
+    throw new Error(`check-build: ${page} must load the versioned notice script`);
+  }
+}
+
+module.exports = { checkHome, checkNotice };

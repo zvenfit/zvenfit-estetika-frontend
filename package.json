@@ -22,7 +22,7 @@
     "smoke:production": "node scripts/smoke-production.cjs",
     "check:upstream-parity": "node scripts/check-upstream-parity.cjs",
     "test": "npm run lint:public && npm run test:unit && npm run test:monitoring && npm run test:build",
-    "test:ui": "playwright test tests/visual/newsletter-fallback.spec.js",
+    "test:ui": "playwright test tests/visual/newsletter-fallback.spec.js tests/visual/cookie-notice.spec.js",
     "test:visual": "playwright test",
     "test:visual:update": "playwright test --update-snapshots",
     "deploy:yc": "aws s3 sync ./dist \"s3://${YC_S3_BUCKET:-zvenfit-estetika-frontend}\" --delete --exclude \"*.html\" --exclude \"robots.txt\" --exclude \"sitemap.xml\" --cache-control \"public, max-age=31536000, immutable\" --metadata-directive REPLACE --endpoint-url https://storage.yandexcloud.net --region ru-1 && aws s3 sync ./dist \"s3://${YC_S3_BUCKET:-zvenfit-estetika-frontend}\" --delete --exclude \"*\" --include \"robots.txt\" --include \"sitemap.xml\" --cache-control \"no-cache, must-revalidate\" --metadata-directive REPLACE --endpoint-url https://storage.yandexcloud.net --region ru-1 && aws s3 sync ./dist \"s3://${YC_S3_BUCKET:-zvenfit-estetika-frontend}\" --delete --exclude \"*\" --include \"*.html\" --cache-control \"no-cache, must-revalidate\" --metadata-directive REPLACE --endpoint-url https://storage.yandexcloud.net --region ru-1",

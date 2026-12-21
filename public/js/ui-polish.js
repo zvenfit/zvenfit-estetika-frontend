@@ -69,6 +69,7 @@
 
       if (entry.target === footer) {
         footerVisible = entry.isIntersecting;
+        footer.classList.toggle('in-view', footerVisible);
       }
     });
 

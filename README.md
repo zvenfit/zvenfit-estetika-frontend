@@ -133,9 +133,13 @@ npm run test:lead-fn:offline  # то же без HTTP/HTTPS-тестов: не �
 npm run test:lead-fn:loopback # только HTTP/HTTPS-тесты метрик: слушают 127.0.0.1, нужен `openssl req -addext`
 npm run test:monitoring  # контракт CI/deploy, событий, метрик и алертов
 npm run test:performance # проверка бюджета уже собранного dist/
+npm run test:ui          # проверки плашки и рассылки в Chromium без эталонных снимков
 npm run test:visual      # сравнение скриншотов Playwright
 npm run check:upstream-parity # есть ли новые неразобранные изменения в соседнем zvenfit-frontend
 ```
+
+В PR и при ручном запуске на рабочей ветке CI выполняет `npm run test:ui`.
+Проверки плашки используют опубликованные стили Webflow с CDN, локальные скрипты и подменяют API форм. Для автономного запуска укажите в `ZVENFIT_CDN_CSS_DIR` каталог с копиями `normalize.min.css` и `webflow.min.css` из той же версии сайта. Тест рассылки отдельно имитирует отказ внешних стилей.
 
 Эталонные скриншоты зависят от платформы, хранятся только локально и исключены из Git. Создать или намеренно обновить их можно командой `npm run test:visual:update`, после чего нужно повторно запустить `npm run test:visual`.
 

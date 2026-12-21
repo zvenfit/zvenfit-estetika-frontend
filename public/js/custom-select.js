@@ -21,6 +21,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const activeOption = optionList[currentIndex];
     if (activeOption) {
       selected.setAttribute('aria-activedescendant', activeOption.id);
+      activeOption.scrollIntoView({ block: 'nearest', behavior: 'instant' });
     } else {
       selected.removeAttribute('aria-activedescendant');
     }
@@ -35,6 +36,7 @@ document.addEventListener('DOMContentLoaded', function () {
     selected.setAttribute('aria-expanded', String(open));
 
     if (open && activateOption) {
+      options.scrollIntoView({ block: 'nearest', behavior: 'instant' });
       const selectedIndex = getSelectedIndex();
       setActiveOption(selectedIndex >= 0 ? selectedIndex : 0);
     } else if (!open) {
@@ -114,7 +116,6 @@ document.addEventListener('DOMContentLoaded', function () {
     if (wasOpen) {
       setActiveOption((currentIndex + direction + optionList.length) % optionList.length);
     }
-    optionList[currentIndex]?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
   });
 
   const label = document.getElementById('contact-method-label');
