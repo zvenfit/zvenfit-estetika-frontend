@@ -60,6 +60,12 @@ jobs:
           SITE_URL: https://estetika.zvenfit.ru
         run: npm run test:build
 
+      - name: Run browser regressions on pull requests and branch checks
+        if: github.ref != 'refs/heads/main'
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:ui
+
       - name: Prepare immutable function and YDB verifier artifacts
         run: |
           mkdir -p "${RUNNER_TEMP}/lead-function"
