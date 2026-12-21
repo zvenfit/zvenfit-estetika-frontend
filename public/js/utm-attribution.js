@@ -72,24 +72,16 @@
   }
 
   function readFromStorage(storage) {
-    if (!storage) {
-      return null;
-    }
-
     try {
-      return parseRecord(storage.getItem(STORAGE_KEY));
+      return parseRecord(window[storage].getItem(STORAGE_KEY));
     } catch {
       return null;
     }
   }
 
   function writeToStorage(storage, params) {
-    if (!storage) {
-      return false;
-    }
-
     try {
-      storage.setItem(STORAGE_KEY, serializeRecord(params));
+      window[storage].setItem(STORAGE_KEY, serializeRecord(params));
 
       return true;
     } catch {
@@ -135,19 +127,13 @@
 
   function readStoredParams() {
     const readers = [
-      function () {
-        return readFromStorage(window.localStorage);
-      },
-      function () {
-        return readFromStorage(window.sessionStorage);
-      },
-      function () {
-        return readCookie();
-      },
+      () => readFromStorage('localStorage'),
+      () => readFromStorage('sessionStorage'),
+      readCookie,
     ];
 
-    for (let i = 0; i < readers.length; i += 1) {
-      const record = readers[i]();
+    for (const read of readers) {
+      const record = read();
       if (record && Object.keys(record.params).length > 0) {
         return Object.assign({}, record.params);
       }
@@ -161,8 +147,8 @@
       return;
     }
 
-    writeToStorage(window.localStorage, params);
-    writeToStorage(window.sessionStorage, params);
+    writeToStorage('localStorage', params);
+    writeToStorage('sessionStorage', params);
     writeCookie(params);
   }
 
