@@ -51,6 +51,13 @@
     return;
   }
 
+  // An instant anchor jump needs the bottom inset before the observer fires.
+  if (reducedMotion) {
+    document.querySelector('.menu_mobile a[href="#contact"]')?.addEventListener('click', () => {
+      footer.classList.add('in-view');
+    });
+  }
+
   var bookingObserver = new IntersectionObserver(entries => {
     for (const { target, isIntersecting } of entries) {
       target.classList.toggle('in-view', isIntersecting);

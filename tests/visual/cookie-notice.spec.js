@@ -138,6 +138,27 @@ test('first Contacts click leaves both document links clear at 1024×768', async
   await expect(page.locator('body')).toHaveCSS('padding-bottom', '0px');
 });
 
+for (const [width, height, motion] of [[390, 844, 'no-preference'], [412, 839, 'no-preference'], [390, 844, 'reduce']]) {
+  test(`first mobile Contacts tap clears both links at ${width}px (${motion})`, async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'mobile-chrome');
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion: motion });
+    // Lazy logos above the footer acquire their intrinsic sizes during the first scroll.
+    await page.route('**/images/partners/*.webp', route => route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="150" height="100"/>',
+    }));
+    await page.goto('/');
+    await expect(notice(page)).toBeVisible();
+    await page.getByRole('button', { name: 'Меню' }).tap();
+    await page.getByRole('link', { name: 'Контакты' }).tap();
+    await expect(page.locator('#contact')).toBeInViewport();
+    await expect(page.locator('.footer-block')).toHaveCSS('opacity', '1');
+    await page.locator('.brands img').evaluateAll(images => Promise.all(images.map(img => img.decode())));
+    await expectDocumentLinksClear(page);
+  });
+}
+
 for (const path of ['/', '/form/']) {
   test(path + ' dismissal at the bottom keeps contacts in place', async ({ page }, testInfo) => {
     if (testInfo.project.name === 'desktop-chrome') {
@@ -183,13 +204,21 @@ async function isUncovered(option) {
   });
 }
 
-for (const [width, height] of [[375, 667], [990, 710], [844, 390]]) {
+for (const [width, height] of [[320, 568], [360, 640], [375, 667], [990, 710], [844, 390]]) {
   test('contact options stay accessible with the notice at ' + width + 'px', async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.goto('/form/');
     await expect(notice(page)).toBeVisible();
     const combo = page.getByRole('combobox');
     const options = page.getByRole('option');
+    if (width <= 375) {
+      const top = (await notice(page).boundingBox()).y;
+      for (const field of [page.locator('#contact-method-label'), combo]) {
+        const box = await field.boundingBox();
+        expect(box.y + box.height).toBeLessThanOrEqual(top);
+      }
+      expect(await page.evaluate(() => scrollY)).toBe(0);
+    }
     for (const mode of ['Enter', 'Space', 'click', 'ArrowDown']) {
       await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
       await page.locator('[name="name"]').focus();
@@ -202,6 +231,10 @@ for (const [width, height] of [[375, 667], [990, 710], [844, 390]]) {
         await page.keyboard.press(mode);
       }
       await expect(options).toHaveCount(4);
+      const menu = await page.locator('.menu_mobile').boundingBox();
+      const list = await page.getByRole('listbox').boundingBox();
+      expect(list.y).toBeGreaterThanOrEqual(menu.y + menu.height);
+      expect(list.y + list.height).toBeLessThanOrEqual((await notice(page).boundingBox()).y);
       for (const [index, option] of (await options.all()).entries()) {
         if (index) {
           await page.keyboard.press('ArrowDown');
@@ -211,9 +244,12 @@ for (const [width, height] of [[375, 667], [990, 710], [844, 390]]) {
       }
       await page.keyboard.press('Escape');
     }
-    await combo.click();
-    await options.first().click();
-    await expect(combo).toHaveText('Позвонить');
+    for (const name of ['Написать в Telegram', 'Написать в Макс', 'Написать в WhatsApp', 'Позвонить']) {
+      await combo.click();
+      await page.getByRole('option', { name }).click();
+      await expect(combo).toHaveText(name);
+      await expect(page.locator('[name="telegram_username"]')).toBeVisible({ visible: name.endsWith('Telegram') });
+    }
   });
 }
 

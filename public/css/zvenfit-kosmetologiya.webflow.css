@@ -2217,6 +2217,13 @@
     grid-template-columns: 1fr 1fr 1fr;
   }
 
+  /* Reserve logo space before the first animated scroll reaches the lazy images. */
+  .grid img {
+    width: 100%;
+    aspect-ratio: 1.4;
+    object-fit: contain;
+  }
+
   .qa {
     max-width: 350px;
     display: none;
@@ -2281,6 +2288,9 @@
 
   .footer {
     max-width: 350px;
+    /* Webflow scrolls to the footer's top edge, underneath the fixed menu. */
+    margin-top: -60px;
+    padding-top: 60px;
   }
 
   .footer-txt-wrap {

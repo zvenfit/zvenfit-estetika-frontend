@@ -24,21 +24,19 @@
   <link href="https://storage.yandexcloud.net/zvenfit-estetika/images/logo/icon-192.png" rel="icon" type="image/png" sizes="192x192">
   <link href="https://storage.yandexcloud.net/zvenfit-estetika/images/logo/icon-512.png" rel="icon" type="image/png" sizes="512x512">
   <style>
-/* Контейнер кастомного селекта */
 .custom-select {
   position: relative;
   width: 100%;
 }
-/* Сама кнопка (состояние по умолчанию — dark beige) */
 .select-selected {
-  background-color: #FFFFFF;       /* white */
-  border: 1px solid #ECDFD3;       /* dark beige */
+  background-color: #FFFFFF;
+  border: 1px solid #ECDFD3;
   border-radius: 5px;
   padding: 10px;
   min-height: 50px;
   height: 50px;
   font-size: 18px;
-  color: #161616;                  /* black */
+  color: #161616;
   display: flex;
   align-items: center;
   cursor: pointer;
@@ -49,11 +47,10 @@
 .custom-select:not(:has([role="option"][aria-selected="true"])) .select-selected {
   color: #999;
 }
-/* Состояния active, focus и focus-keyboard (акцентируются цветом powder) */
 .select-selected:focus,
 .select-selected:active,
 .select-selected:focus-visible {
-  border-color: #BB7A8C;           /* powder */
+  border-color: #BB7A8C;
 }
 .select-selected[aria-invalid="true"] {
   border-color: #774553;
@@ -64,40 +61,56 @@
   font-size: 15px;
   line-height: 140%;
 }
-/* Выпадающий список */
 .select-options {
-  display: none;                   /* Скрыт по умолчанию */
+  display: none;
   position: absolute;
   top: calc(100% + 5px);
   left: 0;
   width: 100%;
-  background-color: #FFFFFF;       /* white */
-  border: 1px solid #BB7A8C;       /* powder для активного меню */
+  background-color: #FFFFFF;
+  border: 1px solid #BB7A8C;
   border-radius: 5px;
   overflow: hidden;
   z-index: 10;
   box-sizing: border-box;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
 }
-/* Элементы списка */
+.select-selected[aria-expanded="true"] + .select-options {
+  display: grid;
+}
 .select-options div {
   padding: 10px;
   font-size: 18px;
-  color: #161616;                  /* black */
+  color: #161616;
   cursor: pointer;
   transition: background-color 0.2s ease, color 0.2s ease;
 }
-/* Ховер и активный пункт при навигации с клавиатуры */
 .select-options div:hover,
 .select-options div.active {
-  background-color: #EFDAE0;       /* Нежно-розовый оттенок под powder */
+  background-color: #EFDAE0;
   color: #161616;
 }
-/* Адаптив для мобильных (если шрифт инпутов уменьшается) */
 @media (max-width: 767px) {
   .select-options div {
     font-size: 16px;
   }
+}
+@media (min-width: 768px) and (max-width: 991px) and (max-height: 500px) {
+  .select-options {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (max-width: 479px) and (max-height: 700px) {
+  .form-wrap-block { padding-top: 20px; }
+  .form-block-2 { margin-top: 14px; }
+}
+@media (max-width: 479px) and (max-height: 660px) {
+  .form-wrap-block { padding-top: 12px; }
+  .form-block-2 { margin-top: 10px; }
+  .form-wrap-block .heading.center { font-size: 20px; letter-spacing: -.6px; }
+  .form-2 { gap: 4px; line-height: 1.1; }
+  .form-2 .text-field-2 { margin-bottom: 4px; height: 44px; }
+  .select-selected { min-height: 44px; height: 44px; }
 }
 </style>
 </head>

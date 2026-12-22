@@ -27,15 +27,16 @@ document.addEventListener('DOMContentLoaded', function () {
     }
   }
 
-  function setOpen(open, activateOption = false) {
-    options.style.display = open ? 'block' : 'none';
+  const isOpen = () => selected.getAttribute('aria-expanded') === 'true';
+
+  function setOpen(open) {
     selected.setAttribute('aria-expanded', String(open));
 
-    if (open && activateOption) {
+    if (open) {
       options.scrollIntoView({ block: 'nearest', behavior: 'instant' });
       const selectedIndex = optionList.findIndex(option => option.getAttribute('aria-selected') === 'true');
-      setActiveOption(selectedIndex >= 0 ? selectedIndex : 0);
-    } else if (!open) {
+      setActiveOption(Math.max(0, selectedIndex));
+    } else {
       setActiveOption(-1);
     }
   }
@@ -48,27 +49,20 @@ document.addEventListener('DOMContentLoaded', function () {
     setOpen(false);
     hidden.dispatchEvent(new Event('change', { bubbles: true }));
 
-    if (value === 'Telegram') {
-      if (telegramField) {
-        telegramField.style.display = 'block';
-      }
-      if (telegramInput) {
-        telegramInput.required = true;
-      }
-    } else {
-      if (telegramField) {
-        telegramField.style.display = 'none';
-      }
-      if (telegramInput) {
-        telegramInput.required = false;
+    const telegram = value === 'Telegram';
+    if (telegramField) {
+      telegramField.style.display = telegram ? 'block' : 'none';
+    }
+    if (telegramInput) {
+      telegramInput.required = telegram;
+      if (!telegram) {
         telegramInput.value = '';
       }
     }
   }
 
   function toggle() {
-    const open = options.style.display !== 'block';
-    setOpen(open, open);
+    setOpen(!isOpen());
   }
 
   selected.addEventListener('click', toggle);
@@ -93,8 +87,8 @@ document.addEventListener('DOMContentLoaded', function () {
     }
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
-      if (options.style.display !== 'block') {
-        setOpen(true, true);
+      if (!isOpen()) {
+        setOpen(true);
       } else if (optionList[currentIndex]) {
         selectOption(optionList[currentIndex]);
       }
@@ -104,20 +98,17 @@ document.addEventListener('DOMContentLoaded', function () {
       return;
     }
     event.preventDefault();
-    const wasOpen = options.style.display === 'block';
-    setOpen(true, !wasOpen);
-    const direction = event.key === 'ArrowDown' ? 1 : -1;
-    if (wasOpen) {
+    if (isOpen()) {
+      const direction = event.key === 'ArrowDown' ? 1 : -1;
       setActiveOption((currentIndex + direction + optionList.length) % optionList.length);
+    } else {
+      setOpen(true);
     }
   });
 
-  const label = document.getElementById('contact-method-label');
-  if (label) {
-    label.addEventListener('click', function (event) {
-      event.stopPropagation();
-      toggle();
-      selected.focus();
-    });
-  }
+  document.getElementById('contact-method-label')?.addEventListener('click', event => {
+    event.stopPropagation();
+    toggle();
+    selected.focus();
+  });
 });
