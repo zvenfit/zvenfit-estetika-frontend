@@ -2557,9 +2557,22 @@ html:has(.cookie-notice:not([hidden])) {
   scroll-padding-bottom: calc(var(--cookie-space) + var(--booking-clearance, 0px));
 }
 
-/* Keep the landing page height stable at the scroll-depth threshold. */
-body:has(> .cookie-notice:not([hidden])):has(.footer.in-view, .form-wrap-block) {
-  padding-bottom: var(--cookie-space);
+@media (min-width: 992px) {
+  .cookie-notice {
+    max-width: 384px;
+    padding: 10px 12px;
+  }
+
+  .cookie-notice p {
+    margin-bottom: 6px;
+  }
+}
+
+@media (max-width: 991px) {
+  /* Only narrow screens need space below the links. Keep the 50% threshold stable. */
+  body:has(> .cookie-notice:not([hidden])):has(.footer.in-view, .form-wrap-block) {
+    padding-bottom: var(--cookie-space);
+  }
 }
 
 @media (max-width: 767px) {

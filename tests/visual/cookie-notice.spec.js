@@ -101,11 +101,80 @@ test('dismissal keeps the 50% scroll threshold stable', async ({ page }) => {
 test('the open notice leaves footer links reachable without permanent padding', async ({ page }) => {
   await page.goto('/#contact');
   await expect(notice(page)).toBeVisible();
-  await expect(page.locator('body')).not.toHaveCSS('padding-bottom', '0px');
+  if (page.viewportSize().width <= 991) {
+    await expect(page.locator('body')).not.toHaveCSS('padding-bottom', '0px');
+  }
   await page.locator('footer a').last().click({ trial: true });
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
   await expect(page.locator('body')).toHaveCSS('padding-bottom', '0px');
 });
+
+async function expectDocumentLinksClear(page) {
+  const box = await notice(page).boundingBox();
+  for (const href of ['/privacy/', '/personal-data-processing/']) {
+    const link = page.locator(`footer a[href="${href}"]`);
+    await expect(link).toBeInViewport({ ratio: 1 });
+    // Measure the text itself, including wrapped lines. A trial click can scroll the page.
+    const covered = await link.evaluate((element, banner) => {
+      const text = document.createRange();
+      text.selectNodeContents(element);
+      return [...text.getClientRects()].some(rect =>
+        rect.right > banner.x && rect.left < banner.x + banner.width &&
+        rect.bottom > banner.y && rect.top < banner.y + banner.height);
+    }, box);
+    expect.soft(covered, href).toBe(false);
+  }
+}
+
+test('first Contacts click leaves both document links clear at 1024×768', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop-chrome');
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto('/');
+  await expect(notice(page)).toBeVisible();
+  await page.locator('.menu a[href="#contact"]').click();
+  await expect(page.locator('.footer-block')).toHaveCSS('opacity', '1');
+  expect((await notice(page).boundingBox()).width).toBeLessThanOrEqual(400);
+  await expectDocumentLinksClear(page);
+  await expect(page.locator('body')).toHaveCSS('padding-bottom', '0px');
+});
+
+for (const path of ['/', '/form/']) {
+  test(path + ' dismissal at the bottom keeps contacts in place', async ({ page }, testInfo) => {
+    if (testInfo.project.name === 'desktop-chrome') {
+      await page.setViewportSize({ width: 1024, height: 768 });
+    }
+    await page.goto(path);
+    await expect(notice(page)).toBeVisible();
+    const footer = page.locator('#contact');
+    const body = page.locator('body');
+    const scrollToBottom = () => page.evaluate(() =>
+      window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+    await scrollToBottom();
+    await expect(page.locator('.footer-block')).toHaveCSS('opacity', '1');
+    const narrow = page.viewportSize().width <= 991;
+    if (narrow) {
+      await expect(body).not.toHaveCSS('padding-bottom', '0px');
+    }
+    // The footer observer can change the scroll limit after it enters the viewport.
+    await scrollToBottom();
+    await expectDocumentLinksClear(page);
+    const before = (await footer.boundingBox()).y;
+    await dismiss(page).click();
+    await expect(notice(page)).toBeHidden();
+    const after = (await footer.boundingBox()).y;
+    expect(Math.abs(after - before)).toBeLessThanOrEqual(1);
+    if (narrow) {
+      const padding = () => body.evaluate(el => parseFloat(getComputedStyle(el).paddingBottom));
+      const initial = await padding();
+      await page.evaluate(() => window.scrollBy({ top: -40, behavior: 'instant' }));
+      await expect.poll(padding).toBeCloseTo(initial - 40, 0);
+    }
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+    await expect(body).toHaveCSS('padding-bottom', '0px');
+    await scrollToBottom();
+    await expect(body).toHaveCSS('padding-bottom', '0px');
+  });
+}
 
 async function isUncovered(option) {
   return option.evaluate(element => {
