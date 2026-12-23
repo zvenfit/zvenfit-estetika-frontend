@@ -30,6 +30,7 @@ function mount(kind, fetchResult = async () => response(), dataLayer) {
   button.addEventListener = (event, callback) => { buttonListeners[event] = callback; };
   const click = () => buttonListeners.click();
   const success = node();
+  success.scrollIntoView = () => { success.revealed = success.style.display === 'block'; };
   const error = node();
   error.firstElementChild = node();
   error.querySelector = () => error.firstElementChild;
@@ -138,6 +139,7 @@ for (const kind of KINDS) {
     const sending = app.submit();
     assert.deepEqual(app.events(), [{ event: 'gtm.js' }, { event: 'form_submit_attempt', form_type: kind }]);
     assert.equal(app.button.disabled, true);
+    assert.equal(app.success.revealed, undefined);
     resolve(response());
     await sending;
     assert.equal(app.window.dataLayer, queue);
@@ -147,6 +149,7 @@ for (const kind of KINDS) {
       { event: 'form_submitted', form_type: kind },
     ]);
     assert.equal(app.success.style.display, 'block');
+    assert.equal(app.success.revealed, true);
     assert.equal(app.attributes['aria-busy'], 'false');
   });
 
@@ -186,6 +189,7 @@ for (const kind of KINDS) {
       await app.submit();
       assert.deepEqual(app.conversions(), []);
       assert.equal(app.error.style.display, 'block');
+      assert.equal(app.success.revealed, undefined);
       assert.equal(app.button.disabled, false);
       await app.submit();
       assert.equal(app.conversions().length, 1);
