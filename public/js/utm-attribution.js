@@ -58,7 +58,7 @@
         }
       }
 
-      return { capturedAt, params };
+      return Object.keys(params).length ? params : null;
     } catch {
       return null;
     }
@@ -72,24 +72,16 @@
   }
 
   function readFromStorage(storage) {
-    if (!storage) {
-      return null;
-    }
-
     try {
-      return parseRecord(storage.getItem(STORAGE_KEY));
+      return parseRecord(window[storage].getItem(STORAGE_KEY));
     } catch {
       return null;
     }
   }
 
   function writeToStorage(storage, params) {
-    if (!storage) {
-      return false;
-    }
-
     try {
-      storage.setItem(STORAGE_KEY, serializeRecord(params));
+      window[storage].setItem(STORAGE_KEY, serializeRecord(params));
 
       return true;
     } catch {
@@ -134,26 +126,7 @@
   }
 
   function readStoredParams() {
-    const readers = [
-      function () {
-        return readFromStorage(window.localStorage);
-      },
-      function () {
-        return readFromStorage(window.sessionStorage);
-      },
-      function () {
-        return readCookie();
-      },
-    ];
-
-    for (let i = 0; i < readers.length; i += 1) {
-      const record = readers[i]();
-      if (record && Object.keys(record.params).length > 0) {
-        return Object.assign({}, record.params);
-      }
-    }
-
-    return {};
+    return readFromStorage('localStorage') || readFromStorage('sessionStorage') || readCookie() || {};
   }
 
   function persist(params) {
@@ -161,8 +134,8 @@
       return;
     }
 
-    writeToStorage(window.localStorage, params);
-    writeToStorage(window.sessionStorage, params);
+    writeToStorage('localStorage', params);
+    writeToStorage('sessionStorage', params);
     writeCookie(params);
   }
 
@@ -195,32 +168,43 @@
     return base;
   }
 
-  function sync() {
-    const fromUrl = readUrl();
-    const stored = readStoredParams();
-    const merged = mergeAttribution(stored, fromUrl);
-
-    if (Object.keys(merged).length > 0) {
-      persist(merged);
-    }
-
+  function sync(fromUrl) {
+    const merged = mergeAttribution(readStoredParams(), fromUrl);
+    persist(merged);
     return merged;
   }
 
-  function get() {
-    const fromUrl = readUrl();
-    const stored = readStoredParams();
-
-    return mergeAttribution(stored, fromUrl);
-  }
-
   function init() {
-    sync();
+    const fromUrl = readUrl();
+    sync(fromUrl);
+
+    // Browsers can silently ignore writes. Check what the next page will read.
+    const tags = Object.entries(fromUrl);
+    if (!tags.length || !['/', '/index.html'].includes(window.location.pathname)) {
+      return;
+    }
+    const stored = readStoredParams();
+    if (tags.every(([key, value]) => stored[key] === value)) {
+      return;
+    }
+
+    for (const link of document.links) {
+      if (link.origin !== window.location.origin || link.pathname !== '/form/') {
+        continue;
+      }
+      const query = new URLSearchParams(link.search);
+      for (const [key, value] of tags) {
+        if (!query.has(key)) {
+          query.set(key, value);
+        }
+      }
+      link.search = query;
+    }
   }
 
   window.__ZVENFIT_ATTRIBUTION = {
-    get,
-    sync,
+    get: () => mergeAttribution(readStoredParams(), readUrl()),
+    sync: () => sync(readUrl()),
   };
 
   if (document.readyState === 'loading') {

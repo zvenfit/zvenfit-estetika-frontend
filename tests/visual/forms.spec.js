@@ -7,7 +7,7 @@ test.beforeEach(async ({ page }) => {
   await blockNoisyRequests(page);
 });
 
-test('lead form submits once and shows the accepted state', async ({ page }) => {
+test('lead form submits once and shows the accepted state', async ({ page, isMobile }) => {
   let requests = 0;
   let payload;
   await page.route('https://example.invalid/lead', async (route) => {
@@ -27,9 +27,19 @@ test('lead form submits once and shows the accepted state', async ({ page }) => 
   await page.locator('#custom-select').click();
   await page.locator('[data-value="WhatsApp"]').click();
   await expect(page.locator('#custom-select')).toHaveCSS('color', 'rgb(22, 22, 22)');
-  await page.locator('#wf-form-tg-send [type="submit"]').click();
+  const submit = page.locator('#wf-form-tg-send [type="submit"]');
+  if (isMobile) {
+    // Reproduce scrolling down to the button before the tall form collapses.
+    await submit.evaluate(button => button.scrollIntoView({ block: 'center' }));
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+  }
+  await submit.click();
 
-  await expect(page.locator('#tg-send .success-message')).toBeVisible();
+  const success = page.locator('#tg-send .success-message');
+  await expect(success).toBeVisible();
+  await expect(success).toBeInViewport({ ratio: 1 });
+  const menu = await page.locator('.menu:visible, .menu_mobile:visible').boundingBox();
+  expect((await success.boundingBox()).y).toBeGreaterThanOrEqual(menu.y + menu.height);
   expect(requests).toBe(1);
   expect(payload.consents).toEqual({
     version: '2026-08-14-v2',
