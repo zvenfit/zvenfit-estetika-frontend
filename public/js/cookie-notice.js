@@ -20,20 +20,7 @@
     document.documentElement.style.setProperty('--cookie-height', notice.offsetHeight + 'px');
   });
 
-  // Let the visible inset scroll away without moving the footer.
-  function releaseSpace() {
-    const { body } = document;
-    const inset = parseFloat(getComputedStyle(body).paddingBottom);
-    const below = document.documentElement.scrollHeight - innerHeight - scrollY;
-    const gap = inset - Math.max(0, Math.round(below));
-    body.style.paddingBottom = gap > 0 ? gap + 'px' : '';
-    if (gap > 0) {
-      addEventListener('scroll', releaseSpace, { once: true });
-    }
-  }
-
   function hide() {
-    releaseSpace();
     notice.hidden = true;
     resize?.disconnect();
   }

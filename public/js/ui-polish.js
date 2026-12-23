@@ -52,6 +52,9 @@
   }
 
   // An instant anchor jump needs the bottom inset before the observer fires.
+  if (location.hash === '#contact') {
+    footer.classList.add('in-view');
+  }
   if (reducedMotion) {
     document.querySelector('.menu_mobile a[href="#contact"]')?.addEventListener('click', () => {
       footer.classList.add('in-view');

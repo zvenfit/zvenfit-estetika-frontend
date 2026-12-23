@@ -126,6 +126,13 @@ async function expectDocumentLinksClear(page) {
   }
 }
 
+async function expectContactsClear(page) {
+  const header = await page.locator('.site-header').boundingBox();
+  const heading = await page.locator('#contact h2').boundingBox();
+  expect(heading.y).toBeGreaterThanOrEqual(header.y + header.height);
+  await expectDocumentLinksClear(page);
+}
+
 test('first Contacts click leaves both document links clear at 1024×768', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'desktop-chrome');
   await page.setViewportSize({ width: 1024, height: 768 });
@@ -134,12 +141,15 @@ test('first Contacts click leaves both document links clear at 1024×768', async
   await page.locator('.menu a[href="#contact"]').click();
   await expect(page.locator('.footer-block')).toHaveCSS('opacity', '1');
   expect((await notice(page).boundingBox()).width).toBeLessThanOrEqual(400);
-  await expectDocumentLinksClear(page);
+  await expectContactsClear(page);
   await expect(page.locator('body')).toHaveCSS('padding-bottom', '0px');
 });
 
-for (const [width, height, motion] of [[390, 844, 'no-preference'], [412, 839, 'no-preference'], [390, 844, 'reduce']]) {
-  test(`first mobile Contacts tap clears both links at ${width}px (${motion})`, async ({ page }, testInfo) => {
+for (const [width, height, motion = 'no-preference'] of [
+  [360, 780], [360, 800], [375, 812], [390, 844], [412, 839], [480, 854],
+  [390, 844, 'reduce'], [480, 854, 'reduce'],
+]) {
+  test(`first mobile Contacts tap clears both links at ${width}×${height} (${motion})`, async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== 'mobile-chrome');
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ reducedMotion: motion });
@@ -155,18 +165,41 @@ for (const [width, height, motion] of [[390, 844, 'no-preference'], [412, 839, '
     await expect(page.locator('#contact')).toBeInViewport();
     await expect(page.locator('.footer-block')).toHaveCSS('opacity', '1');
     await page.locator('.brands img').evaluateAll(images => Promise.all(images.map(img => img.decode())));
-    await expectDocumentLinksClear(page);
+    await expectContactsClear(page);
   });
 }
 
+test('opening a shared Contacts link clears the header and notice', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile-chrome');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#contact');
+  await expect(notice(page)).toBeVisible();
+  await expect(page.locator('.footer-block')).toHaveCSS('opacity', '1');
+  await expectContactsClear(page);
+});
+
 for (const path of ['/', '/form/']) {
-  test(path + ' dismissal at the bottom keeps contacts in place', async ({ page }, testInfo) => {
+  test(path + ' mobile contact icons fit one row at 360px', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'mobile-chrome');
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto(path);
+    const icons = page.locator('footer .socials a');
+    const boxes = await icons.evaluateAll(links => links.map(link => link.getBoundingClientRect().toJSON()));
+    expect(boxes).toHaveLength(6);
+    for (const box of boxes) {
+      expect(box.top).toBeCloseTo(boxes[0].top, 0);
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.right).toBeLessThanOrEqual(360);
+    }
+  });
+
+  test(path + ' dismissal immediately releases the bottom inset', async ({ page }, testInfo) => {
     if (testInfo.project.name === 'desktop-chrome') {
       await page.setViewportSize({ width: 1024, height: 768 });
     }
     await page.goto(path);
     await expect(notice(page)).toBeVisible();
-    const footer = page.locator('#contact');
     const body = page.locator('body');
     const scrollToBottom = () => page.evaluate(() =>
       window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
@@ -179,21 +212,21 @@ for (const path of ['/', '/form/']) {
     // The footer observer can change the scroll limit after it enters the viewport.
     await scrollToBottom();
     await expectDocumentLinksClear(page);
-    const before = (await footer.boundingBox()).y;
+    const before = await page.evaluate(() => ({
+      y: scrollY,
+      inset: parseFloat(getComputedStyle(document.body).paddingBottom),
+    }));
     await dismiss(page).click();
     await expect(notice(page)).toBeHidden();
-    const after = (await footer.boundingBox()).y;
-    expect(Math.abs(after - before)).toBeLessThanOrEqual(1);
-    if (narrow) {
-      const padding = () => body.evaluate(el => parseFloat(getComputedStyle(el).paddingBottom));
-      const initial = await padding();
-      await page.evaluate(() => window.scrollBy({ top: -40, behavior: 'instant' }));
-      await expect.poll(padding).toBeCloseTo(initial - 40, 0);
-    }
-    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
-    await expect(body).toHaveCSS('padding-bottom', '0px');
-    await scrollToBottom();
-    await expect(body).toHaveCSS('padding-bottom', '0px');
+    // No extra scroll gesture. Only the space occupied by the notice may disappear.
+    const after = await page.evaluate(() => ({
+      y: scrollY,
+      inset: parseFloat(getComputedStyle(document.body).paddingBottom),
+      bottom: document.documentElement.scrollHeight - innerHeight,
+    }));
+    expect(after.inset).toBe(0);
+    expect(Math.abs(after.y - after.bottom)).toBeLessThanOrEqual(1);
+    expect(Math.abs(before.y - after.y - before.inset)).toBeLessThanOrEqual(1);
   });
 }
 

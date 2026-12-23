@@ -218,8 +218,14 @@
   display: flex;
 }
 
-.menu {
+/* Webflow subtracts the fixed header height when following section links. */
+.site-header {
+  position: fixed;
+  inset: 0 0 auto;
   z-index: 100;
+}
+
+.menu, .menu_mobile {
   background-color: var(--white);
   width: 100%;
   max-width: 100%;
@@ -234,8 +240,6 @@
   line-height: 140%;
   text-decoration: none;
   display: flex;
-  position: fixed;
-  inset: 0% 0% auto;
 }
 
 .menu-item {
@@ -876,6 +880,10 @@
   margin-top: 30px;
 }
 
+.grid img {
+  height: auto;
+}
+
 .grid2 {
   grid-column-gap: 30px;
   grid-row-gap: 30px;
@@ -1192,23 +1200,7 @@
 }
 
 .menu_mobile {
-  z-index: 100;
-  background-color: var(--white);
-  width: 100%;
-  max-width: 100%;
-  height: var(--menu-height);
-  box-shadow: none;
-  color: var(--black);
-  flex-flow: row;
-  justify-content: center;
-  align-items: center;
-  font-family: Involve, Arial, sans-serif;
-  font-size: 18px;
-  line-height: 140%;
-  text-decoration: none;
   display: none;
-  position: fixed;
-  inset: 0% 0% auto;
 }
 
 .button-menu {
@@ -1996,6 +1988,8 @@
   }
 
   .footer-block {
+    padding: 20px;
+    gap: 20px;
     background-size: cover;
   }
 
@@ -2217,13 +2211,6 @@
     grid-template-columns: 1fr 1fr 1fr;
   }
 
-  /* Reserve logo space before the first animated scroll reaches the lazy images. */
-  .grid img {
-    width: 100%;
-    aspect-ratio: 1.4;
-    object-fit: contain;
-  }
-
   .qa {
     max-width: 350px;
     display: none;
@@ -2288,9 +2275,6 @@
 
   .footer {
     max-width: 350px;
-    /* Webflow scrolls to the footer's top edge, underneath the fixed menu. */
-    margin-top: -60px;
-    padding-top: 60px;
   }
 
   .footer-txt-wrap {
@@ -2490,6 +2474,12 @@
 
   .socials {
     flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .socials img, .socials svg {
+    width: 44px;
+    height: 44px;
   }
 
   .photo-eqiup {
@@ -2561,9 +2551,12 @@ body > .footer {
   background: var(--pink);
 }
 
+html:has(.site-header) {
+  scroll-padding-top: var(--menu-height);
+}
+
 html:has(.cookie-notice:not([hidden])) {
   --cookie-space: calc(var(--cookie-height, 0px) + var(--fixed-gap) + var(--bottom-inset));
-  scroll-padding-top: var(--menu-height);
   scroll-padding-bottom: calc(var(--cookie-space) + var(--booking-clearance, 0px));
 }
 
