@@ -86,6 +86,32 @@ function mount(kind, fetchResult = async () => response(), dataLayer) {
 }
 
 for (const kind of KINDS) {
+  for (const allowCookie of [true, false]) {
+    test(`${kind}: blocked storage getters still allow submission with ${allowCookie ? 'cookie' : 'URL'} attribution`, async () => {
+      const app = mount(kind);
+      const deny = () => { throw new DOMException('Access denied', 'SecurityError'); };
+      for (const storage of ['localStorage', 'sessionStorage']) {
+        Object.defineProperty(app.window, storage, { get: deny });
+      }
+      const document = { readyState: 'complete', cookie: '' };
+      if (!allowCookie) {
+        Object.defineProperty(document, 'cookie', { get: deny, set: deny });
+      }
+      app.window.location = { protocol: 'https:', search: '?utm_source=campaign&gclid=click' };
+      const runtime = fs.readFileSync(path.join(__dirname, '../../public/js/utm-attribution.js'), 'utf8');
+      vm.runInNewContext(runtime, { window: app.window, document, URLSearchParams });
+
+      // When cookies are available the next page can have a clean URL.
+      if (allowCookie) {
+        app.window.location.search = '';
+      }
+      await app.submit();
+      assert.equal(app.calls.length, 1);
+      assert.deepEqual(app.calls[0].utm, { utm_source: 'campaign', gclid: 'click' });
+      assert.equal(app.success.style.display, 'block');
+    });
+  }
+
   test(`${kind}: each button activation emits an attempt before validation, without form data`, () => {
     const app = mount(kind);
     app.click();
