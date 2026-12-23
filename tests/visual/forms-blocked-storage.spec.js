@@ -9,14 +9,16 @@ const scripts = new Map([
   ['imask-7.6.1.min.js', 'node_modules/imask/dist/imask.min.js'],
 ]);
 
-async function prepareBlockedStorage(page, baseURL) {
+async function prepareBlockedStorage(page, baseURL, allowCookie = false) {
   // Browsers can deny access before getItem or setItem is even called.
-  await page.addInitScript(() => {
+  await page.addInitScript(allowCookie => {
     const deny = () => { throw new DOMException('Access denied', 'SecurityError'); };
     Object.defineProperty(window, 'localStorage', { get: deny });
     Object.defineProperty(window, 'sessionStorage', { get: deny });
-    Object.defineProperty(document, 'cookie', { get: deny, set: deny });
-  });
+    if (!allowCookie) {
+      Object.defineProperty(document, 'cookie', { get: deny, set: deny });
+    }
+  }, allowCookie);
 
   const submissions = [];
   await page.route('**/*', route => {
@@ -38,6 +40,40 @@ async function prepareBlockedStorage(page, baseURL) {
   return submissions;
 }
 
+async function fillLead(form) {
+  await form.locator('[name="name"]').fill('Анна');
+  await form.getByRole('combobox').click();
+  await form.getByRole('option', { name: 'Написать в WhatsApp' }).click();
+}
+
+for (const allowCookie of [false, true]) {
+  test(`home to booking keeps attribution via ${allowCookie ? 'cookie' : 'URL'}`, async ({ page, baseURL }) => {
+    const submissions = await prepareBlockedStorage(page, baseURL, allowCookie);
+    const tags = {
+      utm_source: 'test', utm_medium: 'cpc', utm_campaign: 'лето + осень',
+      utm_content: 'A/B', utm_term: 'уход & лицо', yclid: 'y', gclid: 'g', fbclid: 'f',
+    };
+    await page.goto('/?' + new URLSearchParams({ ...tags, other: 'ignored' }));
+    const urls = await page.evaluate(() => Array.from(document.links)
+      .filter(link => link.pathname === '/form/' && link.origin === location.origin)
+      .map(link => link.href));
+    expect(urls.length).toBeGreaterThan(0);
+    for (const href of urls) {
+      expect(Object.fromEntries(new URL(href).searchParams)).toEqual(allowCookie ? {} : tags);
+    }
+
+    await page.locator('.home-hero a.button').click();
+    await page.waitForURL(url => url.pathname === '/form/');
+    const form = page.locator('#tg-send form');
+    await form.locator('[name="phone"]').fill('9991234567');
+    await fillLead(form);
+    await form.locator('[type="submit"]').click();
+    await expect(page.locator('#tg-send .success-message')).toBeVisible();
+    expect(submissions).toHaveLength(1);
+    expect(submissions[0]).toMatchObject({ form_type: 'lead', utm: tags });
+  });
+}
+
 for (const [kind, path, root] of [
   ['lead', '/form/', '#tg-send'],
   ['newsletter', '/', '#newsletter-send'],
@@ -51,9 +87,7 @@ for (const [kind, path, root] of [
       const form = page.locator(root).locator('form');
       await form.locator('[name="phone"]').fill('9991234567');
       if (kind === 'lead') {
-        await form.locator('[name="name"]').fill('Анна');
-        await form.getByRole('combobox').click();
-        await form.getByRole('option', { name: 'Написать в WhatsApp' }).click();
+        await fillLead(form);
       }
       await form.locator('[type="submit"]').click();
 

@@ -58,7 +58,7 @@
         }
       }
 
-      return { capturedAt, params };
+      return Object.keys(params).length ? params : null;
     } catch {
       return null;
     }
@@ -126,20 +126,7 @@
   }
 
   function readStoredParams() {
-    const readers = [
-      () => readFromStorage('localStorage'),
-      () => readFromStorage('sessionStorage'),
-      readCookie,
-    ];
-
-    for (const read of readers) {
-      const record = read();
-      if (record && Object.keys(record.params).length > 0) {
-        return Object.assign({}, record.params);
-      }
-    }
-
-    return {};
+    return readFromStorage('localStorage') || readFromStorage('sessionStorage') || readCookie() || {};
   }
 
   function persist(params) {
@@ -181,32 +168,43 @@
     return base;
   }
 
-  function sync() {
-    const fromUrl = readUrl();
-    const stored = readStoredParams();
-    const merged = mergeAttribution(stored, fromUrl);
-
-    if (Object.keys(merged).length > 0) {
-      persist(merged);
-    }
-
+  function sync(fromUrl) {
+    const merged = mergeAttribution(readStoredParams(), fromUrl);
+    persist(merged);
     return merged;
   }
 
-  function get() {
-    const fromUrl = readUrl();
-    const stored = readStoredParams();
-
-    return mergeAttribution(stored, fromUrl);
-  }
-
   function init() {
-    sync();
+    const fromUrl = readUrl();
+    sync(fromUrl);
+
+    // Browsers can silently ignore writes. Check what the next page will read.
+    const tags = Object.entries(fromUrl);
+    if (!tags.length || !['/', '/index.html'].includes(window.location.pathname)) {
+      return;
+    }
+    const stored = readStoredParams();
+    if (tags.every(([key, value]) => stored[key] === value)) {
+      return;
+    }
+
+    for (const link of document.links) {
+      if (link.origin !== window.location.origin || link.pathname !== '/form/') {
+        continue;
+      }
+      const query = new URLSearchParams(link.search);
+      for (const [key, value] of tags) {
+        if (!query.has(key)) {
+          query.set(key, value);
+        }
+      }
+      link.search = query;
+    }
   }
 
   window.__ZVENFIT_ATTRIBUTION = {
-    get,
-    sync,
+    get: () => mergeAttribution(readStoredParams(), readUrl()),
+    sync: () => sync(readUrl()),
   };
 
   if (document.readyState === 'loading') {
