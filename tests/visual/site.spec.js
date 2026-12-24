@@ -7,25 +7,46 @@ function isDesktop(testInfo) {
   return testInfo.project.name === 'desktop-chrome';
 }
 
-test.beforeEach(async ({ page }) => {
-  await blockNoisyRequests(page);
+function heroBooking(page) {
+  return page.getByTestId('home-hero').getByRole('link', { name: 'Записаться на консультацию' });
+}
+
+async function expectServicesScreenshot(page, filename) {
+  const services = page.getByTestId('services');
+  await expect(services).toBeVisible();
+  // The full tab extends far beyond the mobile viewport. Load its offscreen photos before capture.
+  await services.getByRole('img').evaluateAll(images => Promise.all(images.map(image => {
+    image.loading = 'eager';
+    return image.decode();
+  })));
+  await waitForVisualStable(page);
+  await expect(services).toHaveScreenshot(filename);
+}
+
+function pageWidth(page) {
+  return page.evaluate(() => ({
+    viewport: window.innerWidth,
+    document: document.documentElement.scrollWidth,
+  }));
+}
+
+test.beforeEach(async ({ page, baseURL }) => {
+  await blockNoisyRequests(page, baseURL);
 });
 
 test.describe('home', () => {
-  test('hero block', async ({ page }, testInfo) => {
+  test('hero block', { tag: '@visual' }, async ({ page }, testInfo) => {
     await page.goto('/');
     await waitForVisualStable(page);
 
-    const hero = page.locator(
-      isDesktop(testInfo) ? '.w-layout-blockcontainer.home-hero' : '.main-block',
-    );
+    const hero = page.getByTestId(isDesktop(testInfo) ? 'home-hero' : 'home-hero-content');
     await expect(hero).toHaveScreenshot('home-hero.png');
   });
 
   test('hero CTA is topmost and navigates', async ({ page }) => {
     await page.goto('/');
 
-    const cta = page.locator('.home-hero .button');
+    const cta = heroBooking(page);
     await expect(cta).toBeVisible();
     const receivesPointer = await cta.evaluate((element) => {
       const rect = element.getBoundingClientRect();
@@ -46,27 +67,21 @@ test.describe('home', () => {
     await page.setViewportSize({ width: 320, height: 568 });
     await page.goto('/');
 
-    await expect(page.locator('.tab-link-tab-1')).toHaveCSS('min-height', '44px');
-    await expect(page.locator('.equipment-mobile .left-arrow')).toHaveCSS('min-height', '44px');
+    await expect(page.getByRole('tab', { name: 'Аппаратные для лица' })).toHaveCSS('min-height', '44px');
+    const previous = page.getByTestId('equipment-mobile').getByRole('button', { name: 'previous slide' });
+    await expect(previous).toHaveCSS('min-height', '44px');
 
-    const layout = await page.evaluate(() => {
-      const socialLinks = document.querySelector('.socials').getBoundingClientRect();
-      const phoneLink = document.querySelector('.footer .link-2').getBoundingClientRect();
-      return {
-        viewportWidth: window.innerWidth,
-        documentWidth: document.documentElement.scrollWidth,
-        socialsRight: Math.round(socialLinks.right),
-        phoneHeight: Math.round(phoneLink.height),
-      };
-    });
+    const footer = page.getByRole('contentinfo');
+    const socialLinks = await footer.getByTestId('footer-socials').boundingBox();
+    const phoneLink = await footer.getByRole('link', { name: '+7 (968) 844-00-88' }).boundingBox();
+    const layout = await pageWidth(page);
+    expect(layout.document).toBe(layout.viewport);
+    expect(Math.round(socialLinks.x + socialLinks.width)).toBeLessThanOrEqual(layout.viewport);
+    expect(Math.round(phoneLink.height)).toBeGreaterThanOrEqual(44);
 
-    expect(layout.documentWidth).toBe(layout.viewportWidth);
-    expect(layout.socialsRight).toBeLessThanOrEqual(layout.viewportWidth);
-    expect(layout.phoneHeight).toBeGreaterThanOrEqual(44);
-
-    const booking = page.locator('.mobile-booking-cta');
+    const booking = page.getByTestId('mobile-booking');
     await expect(booking).toHaveAttribute('aria-hidden', 'true');
-    await page.locator('.why').scrollIntoViewIfNeeded();
+    await page.getByTestId('benefits').scrollIntoViewIfNeeded();
     await expect(booking).toHaveAttribute('aria-hidden', 'false');
     await booking.click();
     await expect(page).toHaveURL(/\/form\/$/);
@@ -77,20 +92,24 @@ test.describe('home', () => {
     await page.setViewportSize({ width: 320, height: 568 });
     await page.goto('/');
 
-    const menuToggle = page.locator('.menu_mobile .dropdown-toggle');
+    const menuToggle = page.getByRole('button', { name: 'Меню' });
     await menuToggle.click();
     await expect(menuToggle).toHaveAttribute('aria-expanded', 'true');
-    await expect(page.locator('.menu_mobile .dropdown-link')).toBeVisible();
+    const servicesLink = page.getByRole('link', { name: 'Услуги', exact: true });
+    await expect(servicesLink).toBeVisible();
 
-    await page.locator('.menu_mobile .dropdown-link').click();
+    await servicesLink.click();
     await expect(page).toHaveURL(/#services$/);
-    await expect(page.locator('#services')).toBeVisible();
+    const services = page.getByTestId('services');
+    await expect(services).toBeVisible();
+    await expect(services).toBeInViewport();
 
-    const question = page.locator('.qa-mobile .qa-toggle').first();
+    const name = 'Как вы обеспечиваете стерильность?';
+    const question = page.getByRole('button', { name });
     await question.scrollIntoViewIfNeeded();
     await question.click();
     await expect(question).toHaveAttribute('aria-expanded', 'true');
-    await expect(page.locator('.qa-mobile .qa-dropdown').first()).toBeVisible();
+    await expect(page.getByRole('navigation', { name })).toBeVisible();
   });
 
   test('page remains fluid through responsive breakpoints', async ({ page }, testInfo) => {
@@ -100,17 +119,11 @@ test.describe('home', () => {
       await page.setViewportSize({ width, height: 844 });
       await page.goto('/');
 
-      const pageWidth = await page.evaluate(() => ({
-        viewport: window.innerWidth,
-        document: document.documentElement.scrollWidth,
-        heroButtonHeight: Math.round(
-          document.querySelector('.home-hero .button').getBoundingClientRect().height,
-        ),
-      }));
-
-      expect(pageWidth.document, `home page overflow at ${width}px`).toBe(pageWidth.viewport);
+      const layout = await pageWidth(page);
+      expect(layout.document, `home page overflow at ${width}px`).toBe(layout.viewport);
       if (width <= 479) {
-        expect(pageWidth.heroButtonHeight, `hero CTA wraps at ${width}px`).toBeLessThanOrEqual(48);
+        const cta = await heroBooking(page).boundingBox();
+        expect(Math.round(cta.height), `hero CTA wraps at ${width}px`).toBeLessThanOrEqual(48);
       }
     }
   });
@@ -118,8 +131,9 @@ test.describe('home', () => {
   test('why-us cards stay in document flow while scrolling', async ({ page }) => {
     await page.goto('/');
 
-    await page.locator('.why').scrollIntoViewIfNeeded();
-    const motionState = await page.locator('.why .why-card').evaluateAll((cards) => (
+    const benefits = page.getByTestId('benefits');
+    await benefits.scrollIntoViewIfNeeded();
+    const motionState = await benefits.getByTestId('benefit-card').evaluateAll((cards) => (
       cards.slice(0, 3).map((card) => {
         const style = getComputedStyle(card);
         return { opacity: style.opacity, transform: style.transform };
@@ -133,44 +147,43 @@ test.describe('home', () => {
     ]);
   });
 
-  test('services — face tab', async ({ page }) => {
+  test('services switch between face and body treatments', async ({ page }) => {
     await page.goto('/#services');
-    await waitForVisualStable(page);
-
-    const services = page.locator('#services');
-    await expect(services).toBeVisible();
-    await expect(services).toHaveScreenshot('home-services-face.png');
+    const services = page.getByTestId('services');
+    const face = services.getByRole('tabpanel', { name: 'Аппаратные для лица' });
+    const body = services.getByRole('tabpanel', { name: 'Аппаратные для тела' });
+    await expect(face).toBeVisible();
+    await services.getByRole('tab', { name: 'Аппаратные для тела' }).click();
+    await expect(body).toBeVisible();
+    await expect(face).toBeHidden();
+    await services.getByRole('tab', { name: 'Аппаратные для лица' }).click();
+    await expect(face).toBeVisible();
+    await expect(body).toBeHidden();
   });
 
-  test('services — body tab', async ({ page }) => {
+  test('services — face tab', { tag: '@visual' }, async ({ page }) => {
     await page.goto('/#services');
-    await waitForVisualStable(page);
-
-    await page.locator('.tab-link-tab-2').click();
-    await page.locator('[data-w-tab="Tab 2"].w-tab-pane').waitFor({ state: 'visible' });
-    await waitForVisualStable(page);
-
-    const services = page.locator('#services');
-    await expect(services).toHaveScreenshot('home-services-body.png');
+    await expectServicesScreenshot(page, 'home-services-face.png');
   });
 
-  test('apparatus section', async ({ page }, testInfo) => {
+  test('services — body tab', { tag: '@visual' }, async ({ page }) => {
+    await page.goto('/#services');
+    const services = page.getByTestId('services');
+    const name = 'Аппаратные для тела';
+    await services.getByRole('tab', { name }).click();
+    await expect(services.getByRole('tabpanel', { name })).toBeVisible();
+    await expectServicesScreenshot(page, 'home-services-body.png');
+  });
+
+  test('apparatus section', { tag: '@visual' }, async ({ page }, testInfo) => {
     await page.goto('/#about');
 
-    if (isDesktop(testInfo)) {
-      const equipment = page.locator('.equipment');
-      await equipment.scrollIntoViewIfNeeded();
-      await waitForVisualStable(page);
-      await expect(equipment).toBeVisible();
-      await expect(equipment).toHaveScreenshot('home-equipment.png');
-      return;
-    }
-
-    const equipmentMobile = page.locator('.equipment-mobile');
-    await equipmentMobile.scrollIntoViewIfNeeded();
+    const desktop = isDesktop(testInfo);
+    const equipment = page.getByTestId(desktop ? 'equipment-desktop' : 'equipment-mobile');
+    await equipment.scrollIntoViewIfNeeded();
     await waitForVisualStable(page);
-    await expect(equipmentMobile).toBeVisible();
-    await expect(equipmentMobile).toHaveScreenshot('home-equipment-mobile.png');
+    await expect(equipment).toBeVisible();
+    await expect(equipment).toHaveScreenshot(desktop ? 'home-equipment.png' : 'home-equipment-mobile.png');
   });
 });
 
@@ -178,17 +191,17 @@ test.describe('form page', () => {
   test('phone mask loads from CDN and formats input', async ({ page }) => {
     await page.goto('/form/');
 
-    const phone = page.locator('input[name="phone"]');
+    const phone = page.getByLabel('Телефон', { exact: true });
     await phone.fill('9991234567');
 
     await expect(phone).toHaveValue('+7 (999) 123-45-67');
   });
 
-  test('hero + form layout', async ({ page }) => {
+  test('hero + form layout', { tag: '@visual' }, async ({ page }) => {
     await page.goto('/form/');
     await waitForVisualStable(page);
 
-    const layout = page.locator('.main .main-wrap');
+    const layout = page.getByTestId('lead-layout');
     await expect(layout).toBeVisible();
     await expect(layout).toHaveScreenshot('form-main.png');
   });
@@ -198,36 +211,25 @@ test.describe('form page', () => {
     await page.setViewportSize({ width: 320, height: 568 });
     await page.goto('/form/');
 
-    const layout = await page.evaluate(() => {
-      const form = document.querySelector('.form-wrap-block').getBoundingClientRect();
-      const input = document.querySelector('input[name="name"]').getBoundingClientRect();
-      return {
-        viewportWidth: window.innerWidth,
-        documentWidth: document.documentElement.scrollWidth,
-        formLeft: Math.round(form.left),
-        formRight: Math.round(form.right),
-        inputLeft: Math.round(input.left),
-        inputRight: Math.round(input.right),
-      };
-    });
+    const panel = page.getByTestId('lead-panel');
+    const form = await panel.boundingBox();
+    const input = await panel.getByLabel('Имя', { exact: true }).boundingBox();
+    const layout = await pageWidth(page);
+    expect(layout.document).toBe(layout.viewport);
+    expect(form.x).toBeGreaterThanOrEqual(0);
+    expect(form.x + form.width).toBeLessThanOrEqual(layout.viewport);
+    expect(input.x).toBeGreaterThan(form.x);
+    expect(input.x + input.width).toBeLessThan(form.x + form.width);
+    await expect(page.getByRole('link', { name: 'Назад', exact: true })).toBeVisible();
 
-    expect(layout.documentWidth).toBe(layout.viewportWidth);
-    expect(layout.formLeft).toBeGreaterThanOrEqual(0);
-    expect(layout.formRight).toBeLessThanOrEqual(layout.viewportWidth);
-    expect(layout.inputLeft).toBeGreaterThan(layout.formLeft);
-    expect(layout.inputRight).toBeLessThan(layout.formRight);
-    await expect(page.locator('.mobile-back-link')).toBeVisible();
-
-    const contactMethod = page.locator('#custom-select');
+    const contactMethod = panel.getByRole('combobox', { name: 'Как с вами связаться?' });
     await expect(contactMethod).toHaveText('Выберите способ связи');
     await expect(contactMethod).toHaveCSS('height', '50px');
     await contactMethod.click();
     await expect(contactMethod).toHaveAttribute('aria-expanded', 'true');
-    await expect(page.locator('#contact-method-options [role="option"]')).toHaveCount(4);
-    await expect(page.locator('#contact-method-options [role="option"]').first()).toHaveCSS(
-      'min-height',
-      '44px',
-    );
+    const options = panel.getByRole('listbox').getByRole('option');
+    await expect(options).toHaveCount(4);
+    await expect(options.first()).toHaveCSS('min-height', '44px');
   });
 
   test('form remains fluid through responsive breakpoints', async ({ page }, testInfo) => {
@@ -237,12 +239,8 @@ test.describe('form page', () => {
       await page.setViewportSize({ width, height: 844 });
       await page.goto('/form/');
 
-      const pageWidth = await page.evaluate(() => ({
-        viewport: window.innerWidth,
-        document: document.documentElement.scrollWidth,
-      }));
-
-      expect(pageWidth.document, `form page overflow at ${width}px`).toBe(pageWidth.viewport);
+      const layout = await pageWidth(page);
+      expect(layout.document, `form page overflow at ${width}px`).toBe(layout.viewport);
     }
   });
 });

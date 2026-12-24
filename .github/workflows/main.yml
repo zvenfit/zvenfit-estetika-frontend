@@ -46,19 +46,19 @@ jobs:
           npm ci
           npm ci --prefix functions/telegram-lead
 
-      - name: Run linters and Cloud Function tests
-        run: |
-          npm run lint:public
-          npm run test:lead-fn
-          npm run test:monitoring
-
-      - name: Verify static production build
+      - name: Run lint, Node tests and static build checks
         env:
           LEAD_API_URL: https://example.invalid/lead
           YANDEX_METRIKA_ID: '123456'
           ASSET_VERSION: ci-${{ github.run_number }}
           SITE_URL: https://estetika.zvenfit.ru
-        run: npm run test:build
+        run: npm test
+
+      - name: Run functional UI tests in Chromium
+        if: github.event_name == 'pull_request'
+        run: |
+          npx playwright install --only-shell chromium
+          npm run test:ui
 
       - name: Prepare immutable function and YDB verifier artifacts
         run: |
