@@ -118,7 +118,7 @@ GTM `GTM-KQT53D6V` записан стандартными блоками в `pu
 | SEO и JSON-LD | `scripts/structured-data.config.json`, `<title>` страницы |
 | CSS сайта | `public/css/zvenfit-kosmetologiya.webflow.css` |
 | Тесты функции | `functions/telegram-lead/src/**/__tests__/` |
-| Визуальные тесты | `tests/visual/`, `playwright.config.js` |
+| Функциональные и скриншотные тесты Playwright | `tests/visual/`, `playwright.config.js` |
 | Версии CDN-библиотек | `package.json`, `scripts/build-static.cjs`; файлы публикуются напрямую в Object Storage |
 | Деплой | `.github/workflows/main.yml`, `npm run deploy:yc` |
 | Автоматические релизы | `scripts/publish-production-release.cjs`, `docs/releases.md` |
@@ -136,17 +136,12 @@ npm run dev:watch
 
 ## Проверка
 
+При добавлении или изменении тестов соблюдайте [правила тестирования](docs/testing.md). Там же описаны запуск отдельных проверок и ручная проверка форм.
+
 ```bash
 npm test
-npm run test:visual    # необязательное локальное сравнение скриншотов
+npm run test:visual    # функциональные сценарии и сравнение скриншотов Playwright
 ```
-
-Эталонные скриншоты зависят от платформы и исключены из Git. Создавайте или обновляйте локальные эталоны командой `npm run test:visual:update`.
-
-Ручной smoke-тест:
-
-- `/` — форма рассылки в футере;
-- `/form/` — отправка заявки; при проверке с `?utm_source=test` в логе мок-сервера должен быть объект `utm`.
 
 ## Секреты и безопасность
 

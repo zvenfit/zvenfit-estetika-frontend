@@ -69,7 +69,7 @@
 - Node.js 22 и npm; если `package-lock.json` не менялся, предпочтительно использовать `npm ci`
 - доступ к CDN для загрузки изображений и ассетов Webflow при локальном просмотре
 - для деплоя: Yandex Cloud CLI (`yc`) и AWS CLI
-- для визуальных тестов: Chromium для Playwright (`npx playwright install chromium`)
+- для браузерных тестов нужен Chromium (`npx playwright install chromium`)
 
 ## Локальная разработка
 
@@ -127,31 +127,13 @@ Production-сборка сохраняет эти блоки; development и sta
 ## Проверка
 
 ```bash
-npm test                 # линтер + функция + мониторинговый контракт + сборка + performance-budget
-npm run test:lead-fn     # strict typecheck + unit + проверка runtime-артефакта + HTTP/HTTPS-тесты метрик
-npm run test:lead-fn:offline  # то же без HTTP/HTTPS-тестов: не нужны loopback и openssl
-npm run test:lead-fn:loopback # только HTTP/HTTPS-тесты метрик: слушают 127.0.0.1, нужен `openssl req -addext`
-npm run test:monitoring  # контракт CI/deploy, событий, метрик и алертов
-npm run test:performance # проверка бюджета уже собранного dist/
-npm run test:visual      # функциональные сценарии и сравнение скриншотов Playwright
-npm run check:upstream-parity # есть ли новые неразобранные изменения в соседнем zvenfit-frontend
+npm test                                   # линтер, тесты функции и скриптов, сборка и бюджет
+npm run test:visual -- --ignore-snapshots  # Playwright без сравнения скриншотов
+npm run test:visual                        # все сценарии Playwright со сравнением скриншотов
+npm run check:upstream-parity              # проверить изменения в соседнем zvenfit-frontend
 ```
 
-### Как выбирать элементы в Playwright
-
-Во всех сценариях и вспомогательных функциях в `tests/visual/` выбирайте элементы независимо от классов Webflow и вложенности HTML.
-
-- Для блоков используйте `data-testid` и `page.getByTestId('newsletter-form')`. При обновлении экспорта Webflow сохраняйте эти атрибуты.
-- Внутри блока ищите поля по подписи через `getByLabel('Номер телефона')`, кнопки и ссылки по роли и доступному имени через `getByRole('button', { name: 'Подписаться на рассылку' })`.
-- Проверяйте видимость, размеры и стили уже найденного элемента, например `await expect(button).toHaveCSS('min-height', '44px')`.
-
-Локально и в CI команда `npm run lint:public` отклоняет в тестах вызовы `locator()`, `querySelector()`, `page.click()` и другие способы передать селектор напрямую. Используйте `getByTestId()` даже при наличии стабильного CSS-класса.
-
-### Скриншоты и ручная проверка
-
-Эталонные скриншоты зависят от платформы, хранятся только локально и исключены из Git. Создать или намеренно обновить их можно командой `npm run test:visual:update`, после чего нужно повторно запустить `npm run test:visual`.
-
-Для ручной проверки откройте `/?utm_source=test`, отправьте запрос на подписку, затем заявку на `/form/` и убедитесь, что в логе или сообщении Telegram есть маркировка. Запрос на подписку не должен становиться `active` без доверенного подтверждения номера.
+[Руководство по тестированию](docs/testing.md) поможет выбрать тип проверки, запустить отдельный сценарий и разобраться с локаторами, моками и эталонными скриншотами.
 
 ## Деплой
 
