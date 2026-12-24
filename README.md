@@ -49,7 +49,7 @@
 | `functions/telegram-lead/src/**/__tests__/` | Unit, artifact и YDB integration-тесты функции |
 | `scripts/build-static.cjs` | Сборка `public/` в `dist/` |
 | `scripts/structured-data.config.json` | URL сайта и CDN, метаданные страниц и данные JSON-LD |
-| `tests/visual/` | Скриншотные тесты Playwright для десктопа, планшета и телефона |
+| `tests/visual/` | Функциональные и скриншотные тесты Playwright для десктопа, планшета и телефона |
 | `scripts/upstream-parity.json` | Последний проверенный commit `zvenfit-frontend` |
 | `upload/` | Локальная папка для сырого экспорта Webflow, исключена из Git |
 | `dist/` | Сгенерированный артефакт для деплоя, исключён из Git |
@@ -69,7 +69,7 @@
 - Node.js 22 и npm; если `package-lock.json` не менялся, предпочтительно использовать `npm ci`
 - доступ к CDN для загрузки изображений и ассетов Webflow при локальном просмотре
 - для деплоя: Yandex Cloud CLI (`yc`) и AWS CLI
-- для визуальных тестов: Chromium для Playwright (`npx playwright install chromium`)
+- для браузерных тестов нужен Chromium (`npx playwright install chromium`)
 
 ## Локальная разработка
 
@@ -127,19 +127,14 @@ Production-сборка сохраняет эти блоки; development и sta
 ## Проверка
 
 ```bash
-npm test                 # линтер + функция + мониторинговый контракт + сборка + performance-budget
-npm run test:lead-fn     # strict typecheck + unit + проверка runtime-артефакта + HTTP/HTTPS-тесты метрик
-npm run test:lead-fn:offline  # то же без HTTP/HTTPS-тестов: не нужны loopback и openssl
-npm run test:lead-fn:loopback # только HTTP/HTTPS-тесты метрик: слушают 127.0.0.1, нужен `openssl req -addext`
-npm run test:monitoring  # контракт CI/deploy, событий, метрик и алертов
-npm run test:performance # проверка бюджета уже собранного dist/
-npm run test:visual      # сравнение скриншотов Playwright
-npm run check:upstream-parity # есть ли новые неразобранные изменения в соседнем zvenfit-frontend
+npm test             # линтер, тесты функции и скриптов, сборка и бюджет
+npm run test:ui      # функциональные сценарии Playwright
+npm run test:visual  # локальное сравнение скриншотов с эталонами
 ```
 
-Эталонные скриншоты зависят от платформы, хранятся только локально и исключены из Git. Создать или намеренно обновить их можно командой `npm run test:visual:update`, после чего нужно повторно запустить `npm run test:visual`.
+На PR в `main` CI запускает первые две команды. Как подготовить эталоны, выбрать тип проверки и запустить отдельный сценарий, см. в [руководстве по тестированию](docs/testing.md).
 
-Для ручной проверки откройте `/?utm_source=test`, отправьте запрос на подписку, затем заявку на `/form/` и убедитесь, что в логе или сообщении Telegram есть маркировка. Запрос на подписку не должен становиться `active` без доверенного подтверждения номера.
+Для [сверки с основным сайтом](docs/upstream-parity.md) используйте `npm run check:upstream-parity`.
 
 ## Деплой
 
@@ -208,7 +203,7 @@ yc storage s3api put-object \
 1. Экспортируйте проект Webflow в `upload/zvenfit-kosmetologiya.webflow/`.
 2. Перенесите изменения разметки и CSS сайта в `public/`, сохранив ссылки на CDN.
 3. Пользовательский клиентский код храните в `public/js/`.
-4. Запустите `npm test`.
+4. Сохраните атрибуты `data-testid` и [проверьте изменения](docs/testing.md) командами `npm test`, `npm run test:ui` и `npm run test:visual`.
 5. Если изменились CDN-ассеты, перед публикацией сайта обновите соответствующие объекты напрямую в бакете и проверьте их HTTP-статус и хеш.
 
 Изображения, шрифты и сторонние библиотеки управляются непосредственно в бакете ассетов.
