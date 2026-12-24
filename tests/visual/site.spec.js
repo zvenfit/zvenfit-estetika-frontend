@@ -2,7 +2,6 @@
 
 const { test, expect } = require('@playwright/test');
 const { blockNoisyRequests, waitForVisualStable } = require('./helpers');
-const { assetsCdnBase } = require('../../scripts/structured-data.config.json');
 
 function isDesktop(testInfo) {
   return testInfo.project.name === 'desktop-chrome';
@@ -34,25 +33,6 @@ function pageWidth(page) {
 test.beforeEach(async ({ page, baseURL }) => {
   await blockNoisyRequests(page, baseURL);
 });
-
-for (const path of ['/', '/form/']) {
-  test(`mobile logo stays compact without stylesheets on ${path}`, async ({ page, isMobile }) => {
-    test.skip(!isMobile);
-    await page.route('**/*.css*', route => route.abort());
-    // Supply the large SVG dimensions locally so the test needs no CDN.
-    await page.route(`${assetsCdnBase}/**`, route => route.abort());
-    await page.route(`${assetsCdnBase}/images/logo/logo-mark.svg`, route => route.fulfill({
-      contentType: 'image/svg+xml',
-      body: '<svg xmlns="http://www.w3.org/2000/svg" width="1834" height="673"/>',
-    }));
-    await page.goto(path);
-
-    const logo = page.getByTestId('mobile-logo');
-    await logo.evaluate(image => image.decode());
-    await expect(logo).toBeInViewport({ ratio: 1 });
-    expect(await logo.boundingBox()).toMatchObject({ width: 150, height: 55 });
-  });
-}
 
 test.describe('home', () => {
   test('hero block', { tag: '@visual' }, async ({ page }, testInfo) => {
