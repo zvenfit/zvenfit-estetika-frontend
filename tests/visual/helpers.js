@@ -24,11 +24,7 @@ async function waitForVisualStable(page) {
   });
 
   await page.waitForFunction(() => {
-    const images = [...document.querySelectorAll('img:not([loading="lazy"])')];
-    if (images.length === 0) {
-      return true;
-    }
-    return images.every((img) => img.complete);
+    return [...document.images].every(img => img.loading === 'lazy' || img.complete);
   });
 
   // CSS background-image loads are not observable; short settle for CDN assets.

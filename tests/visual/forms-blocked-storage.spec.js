@@ -40,10 +40,17 @@ async function prepareBlockedStorage(page, baseURL, allowCookie = false) {
   return submissions;
 }
 
-async function fillLead(form) {
-  await form.locator('[name="name"]').fill('Анна');
-  await form.getByRole('combobox').click();
-  await form.getByRole('option', { name: 'Написать в WhatsApp' }).click();
+async function submitForm(page, kind) {
+  const isLead = kind === 'lead';
+  const panel = page.getByTestId(isLead ? 'lead-panel' : 'newsletter-form');
+  await panel.getByLabel(isLead ? 'Телефон' : 'Номер телефона', { exact: true }).fill('9991234567');
+  if (isLead) {
+    await panel.getByLabel('Имя', { exact: true }).fill('Анна');
+    await panel.getByRole('combobox', { name: 'Как с вами связаться?' }).click();
+    await panel.getByRole('option', { name: 'Написать в WhatsApp' }).click();
+  }
+  await panel.getByRole('button', { name: isLead ? 'Отправить' : 'Подписаться на рассылку' }).click();
+  await expect(panel.getByTestId('form-success')).toBeVisible();
 }
 
 for (const allowCookie of [false, true]) {
@@ -62,21 +69,17 @@ for (const allowCookie of [false, true]) {
       expect(Object.fromEntries(new URL(href).searchParams)).toEqual(allowCookie ? {} : tags);
     }
 
-    await page.locator('.home-hero a.button').click();
+    await page.getByTestId('home-hero').getByRole('link', { name: 'Записаться на консультацию' }).click();
     await page.waitForURL(url => url.pathname === '/form/');
-    const form = page.locator('#tg-send form');
-    await form.locator('[name="phone"]').fill('9991234567');
-    await fillLead(form);
-    await form.locator('[type="submit"]').click();
-    await expect(page.locator('#tg-send .success-message')).toBeVisible();
+    await submitForm(page, 'lead');
     expect(submissions).toHaveLength(1);
     expect(submissions[0]).toMatchObject({ form_type: 'lead', utm: tags });
   });
 }
 
-for (const [kind, path, root] of [
-  ['lead', '/form/', '#tg-send'],
-  ['newsletter', '/', '#newsletter-send'],
+for (const [kind, path] of [
+  ['lead', '/form/'],
+  ['newsletter', '/'],
 ]) {
   for (const tagged of [false, true]) {
     const scenario = tagged ? 'with URL attribution' : 'without tags';
@@ -84,14 +87,7 @@ for (const [kind, path, root] of [
       const submissions = await prepareBlockedStorage(page, baseURL);
       const url = tagged ? path + '?utm_source=test&utm_campaign=storage&gclid=click' : path;
       await page.goto(url);
-      const form = page.locator(root).locator('form');
-      await form.locator('[name="phone"]').fill('9991234567');
-      if (kind === 'lead') {
-        await fillLead(form);
-      }
-      await form.locator('[type="submit"]').click();
-
-      await expect(page.locator(root).locator('.success-message')).toBeVisible();
+      await submitForm(page, kind);
       expect(submissions).toHaveLength(1);
       expect(submissions[0].form_type).toBe(kind);
       const expected = tagged ? { utm_source: 'test', utm_campaign: 'storage', gclid: 'click' } : undefined;

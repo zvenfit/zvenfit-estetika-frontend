@@ -49,7 +49,7 @@
 | `functions/telegram-lead/src/**/__tests__/` | Unit, artifact и YDB integration-тесты функции |
 | `scripts/build-static.cjs` | Сборка `public/` в `dist/` |
 | `scripts/structured-data.config.json` | URL сайта и CDN, метаданные страниц и данные JSON-LD |
-| `tests/visual/` | Скриншотные тесты Playwright для десктопа, планшета и телефона |
+| `tests/visual/` | Функциональные и скриншотные тесты Playwright для десктопа, планшета и телефона |
 | `scripts/upstream-parity.json` | Последний проверенный commit `zvenfit-frontend` |
 | `upload/` | Локальная папка для сырого экспорта Webflow, исключена из Git |
 | `dist/` | Сгенерированный артефакт для деплоя, исключён из Git |
@@ -133,9 +133,21 @@ npm run test:lead-fn:offline  # то же без HTTP/HTTPS-тестов: не �
 npm run test:lead-fn:loopback # только HTTP/HTTPS-тесты метрик: слушают 127.0.0.1, нужен `openssl req -addext`
 npm run test:monitoring  # контракт CI/deploy, событий, метрик и алертов
 npm run test:performance # проверка бюджета уже собранного dist/
-npm run test:visual      # сравнение скриншотов Playwright
+npm run test:visual      # функциональные сценарии и сравнение скриншотов Playwright
 npm run check:upstream-parity # есть ли новые неразобранные изменения в соседнем zvenfit-frontend
 ```
+
+### Как выбирать элементы в Playwright
+
+Во всех сценариях и вспомогательных функциях в `tests/visual/` выбирайте элементы независимо от классов Webflow и вложенности HTML.
+
+- Для блоков используйте `data-testid` и `page.getByTestId('newsletter-form')`. При обновлении экспорта Webflow сохраняйте эти атрибуты.
+- Внутри блока ищите поля по подписи через `getByLabel('Номер телефона')`, кнопки и ссылки по роли и доступному имени через `getByRole('button', { name: 'Подписаться на рассылку' })`.
+- Проверяйте видимость, размеры и стили уже найденного элемента, например `await expect(button).toHaveCSS('min-height', '44px')`.
+
+Локально и в CI команда `npm run lint:public` отклоняет в тестах вызовы `locator()`, `querySelector()`, `page.click()` и другие способы передать селектор напрямую. Используйте `getByTestId()` даже при наличии стабильного CSS-класса.
+
+### Скриншоты и ручная проверка
 
 Эталонные скриншоты зависят от платформы, хранятся только локально и исключены из Git. Создать или намеренно обновить их можно командой `npm run test:visual:update`, после чего нужно повторно запустить `npm run test:visual`.
 

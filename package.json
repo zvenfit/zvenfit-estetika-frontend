@@ -8,7 +8,7 @@
     "dev:mock": "npm run build:functions && node mock-server.js",
     "build": "node scripts/build-static.cjs",
     "build:functions": "npm run build --prefix functions/telegram-lead",
-    "lint:public": "eslint \"public/js/**/*.js\" \"scripts/build-static.cjs\" \"scripts/check-performance-budget.cjs\" \"mock-server.js\" --no-error-on-unmatched-pattern",
+    "lint:public": "eslint \"public/js/**/*.js\" \"tests/visual/**/*.js\" \"scripts/build-static.cjs\" \"scripts/check-performance-budget.cjs\" \"mock-server.js\" --no-error-on-unmatched-pattern",
     "lint:function": "npm run typecheck --prefix functions/telegram-lead",
     "test:lead-fn": "npm test --prefix functions/telegram-lead",
     "test:lead-fn:offline": "npm run test:offline --prefix functions/telegram-lead",
