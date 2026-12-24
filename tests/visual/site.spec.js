@@ -100,7 +100,9 @@ test.describe('home', () => {
 
     await servicesLink.click();
     await expect(page).toHaveURL(/#services$/);
-    await expect(page.getByTestId('services')).toBeVisible();
+    const services = page.getByTestId('services');
+    await expect(services).toBeVisible();
+    await expect(services).toBeInViewport();
 
     const name = 'Как вы обеспечиваете стерильность?';
     const question = page.getByRole('button', { name });
