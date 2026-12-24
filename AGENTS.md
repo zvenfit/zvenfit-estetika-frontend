@@ -140,7 +140,8 @@ npm run dev:watch
 
 ```bash
 npm test
-npm run test:visual    # функциональные сценарии и сравнение скриншотов Playwright
+npm run test:ui        # функциональные сценарии Playwright
+npm run test:visual    # локальное сравнение скриншотов
 ```
 
 ## Секреты и безопасность

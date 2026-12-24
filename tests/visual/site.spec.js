@@ -11,6 +11,18 @@ function heroBooking(page) {
   return page.getByTestId('home-hero').getByRole('link', { name: 'Записаться на консультацию' });
 }
 
+async function expectServicesScreenshot(page, filename) {
+  const services = page.getByTestId('services');
+  await expect(services).toBeVisible();
+  // The full tab extends far beyond the mobile viewport. Load its offscreen photos before capture.
+  await services.getByRole('img').evaluateAll(images => Promise.all(images.map(image => {
+    image.loading = 'eager';
+    return image.decode();
+  })));
+  await waitForVisualStable(page);
+  await expect(services).toHaveScreenshot(filename);
+}
+
 function pageWidth(page) {
   return page.evaluate(() => ({
     viewport: window.innerWidth,
@@ -18,12 +30,12 @@ function pageWidth(page) {
   }));
 }
 
-test.beforeEach(async ({ page }) => {
-  await blockNoisyRequests(page);
+test.beforeEach(async ({ page, baseURL }) => {
+  await blockNoisyRequests(page, baseURL);
 });
 
 test.describe('home', () => {
-  test('hero block', async ({ page }, testInfo) => {
+  test('hero block', { tag: '@visual' }, async ({ page }, testInfo) => {
     await page.goto('/');
     await waitForVisualStable(page);
 
@@ -133,29 +145,35 @@ test.describe('home', () => {
     ]);
   });
 
-  test('services — face tab', async ({ page }) => {
+  test('services switch between face and body treatments', async ({ page }) => {
     await page.goto('/#services');
-    await waitForVisualStable(page);
-
     const services = page.getByTestId('services');
-    await expect(services).toBeVisible();
-    await expect(services).toHaveScreenshot('home-services-face.png');
+    const face = services.getByRole('tabpanel', { name: 'Аппаратные для лица' });
+    const body = services.getByRole('tabpanel', { name: 'Аппаратные для тела' });
+    await expect(face).toBeVisible();
+    await services.getByRole('tab', { name: 'Аппаратные для тела' }).click();
+    await expect(body).toBeVisible();
+    await expect(face).toBeHidden();
+    await services.getByRole('tab', { name: 'Аппаратные для лица' }).click();
+    await expect(face).toBeVisible();
+    await expect(body).toBeHidden();
   });
 
-  test('services — body tab', async ({ page }) => {
+  test('services — face tab', { tag: '@visual' }, async ({ page }) => {
     await page.goto('/#services');
-    await waitForVisualStable(page);
+    await expectServicesScreenshot(page, 'home-services-face.png');
+  });
 
+  test('services — body tab', { tag: '@visual' }, async ({ page }) => {
+    await page.goto('/#services');
     const services = page.getByTestId('services');
     const name = 'Аппаратные для тела';
     await services.getByRole('tab', { name }).click();
     await expect(services.getByRole('tabpanel', { name })).toBeVisible();
-    await waitForVisualStable(page);
-
-    await expect(services).toHaveScreenshot('home-services-body.png');
+    await expectServicesScreenshot(page, 'home-services-body.png');
   });
 
-  test('apparatus section', async ({ page }, testInfo) => {
+  test('apparatus section', { tag: '@visual' }, async ({ page }, testInfo) => {
     await page.goto('/#about');
 
     const desktop = isDesktop(testInfo);
@@ -177,7 +195,7 @@ test.describe('form page', () => {
     await expect(phone).toHaveValue('+7 (999) 123-45-67');
   });
 
-  test('hero + form layout', async ({ page }) => {
+  test('hero + form layout', { tag: '@visual' }, async ({ page }) => {
     await page.goto('/form/');
     await waitForVisualStable(page);
 

@@ -3,8 +3,8 @@
 const { test, expect } = require('@playwright/test');
 const { blockNoisyRequests } = require('./helpers');
 
-test.beforeEach(async ({ page }) => {
-  await blockNoisyRequests(page);
+test.beforeEach(async ({ page, baseURL }) => {
+  await blockNoisyRequests(page, baseURL);
 });
 
 test('lead form submits once and shows the accepted state', async ({ page, isMobile }) => {
@@ -84,6 +84,7 @@ test('newsletter explains rate limiting and moves focus to the error', async ({ 
 test('forms have a safe fallback when JavaScript is disabled', async ({ browser, baseURL }) => {
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage();
+  await blockNoisyRequests(page, baseURL);
   await page.goto(`${baseURL}/form/`);
 
   const fallback = page.getByRole('status').filter({ hasText: 'Для онлайн-записи' });
