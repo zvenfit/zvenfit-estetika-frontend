@@ -169,6 +169,11 @@
   display: flex;
 }
 
+.menu_mobile .logo img {
+  width: 100%;
+  height: auto;
+}
+
 .container {
   justify-content: space-between;
   align-items: center;
