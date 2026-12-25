@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { channel, tracingChannel } from 'node:diagnostics_channel';
 
-import { safeErrorFields } from './errors';
+import { numericStatusCode, safeErrorFields } from './errors';
 import { errorChain } from '../error-chain';
 
 import type { JsonObject } from '../types';
@@ -14,6 +14,7 @@ export interface OperationState {
   priorReadFailure?: JsonObject;
   pendingSdkFailure?: JsonObject;
   retryFailure?: JsonObject;
+  sdkFailure?: { error: object; fields: JsonObject };
 }
 
 // Session traces locate failures only; latency aggregates and alerts remain query-only.
@@ -36,6 +37,10 @@ interface RetryAttempt {
   active: boolean;
   parent?: RetryAttempt;
 }
+
+// gRPC CANCELLED can be our own abort. YDB PRECONDITION_FAILED is the expected
+// answer for an occupied rate-limit slot. Neither explains a later failure.
+const EXPECTED_STATUS_CODES = new Set([1, 400120]);
 
 interface PhaseFailure {
   phase: YdbPhase;
@@ -188,6 +193,7 @@ export function subscribeToDiagnostics(): void {
       const operation = operationStorage.getStore();
       if (operation && isTraceContext(message) && 'error' in message) {
         operation.pendingSdkFailure = retryErrorFields(operation, message.error, 'sdk');
+        rememberSdkFailure(operation, message.error);
       }
     },
   });
@@ -195,6 +201,44 @@ export function subscribeToDiagnostics(): void {
   subscribeToPhase('tracing:ydb:query.session.acquire', 'session_acquire');
   subscribeToPhase('tracing:ydb:query.session.create', 'session_create');
   subscribed = true;
+}
+
+function isCancellation(error: unknown): boolean {
+  return errorChain(error).some(
+    item => item instanceof Error && (item.name === 'TimeoutError' || item.name === 'AbortError'),
+  );
+}
+
+// Keep the last error reported to an SDK attempt. Our own query timeout and
+// read budget also end attempts, but they say nothing about the SDK's cause
+// and must neither look like a response nor replace an earlier one.
+function rememberSdkFailure(operation: OperationState, error: unknown): void {
+  if (!(error instanceof Error) || isCancellation(error)) {
+    return;
+  }
+  const statusCode = numericStatusCode(error);
+  if (statusCode !== undefined && EXPECTED_STATUS_CODES.has(statusCode)) {
+    return;
+  }
+
+  const { error_type, error_code } = safeErrorFields(error, { fallbackCode: 'ydb_error' });
+  operation.sdkFailure = {
+    error,
+    fields: {
+      error_type,
+      error_code,
+      ...(statusCode === undefined ? {} : { status_code: statusCode }),
+      retry_source: 'sdk',
+      ...failurePhaseFields(operation, error),
+    },
+  };
+}
+
+// The top-level fields already describe an SDK error that ended the operation.
+export function sdkFailureFields(operation: OperationState, finalError: unknown): JsonObject {
+  const failure = operation.sdkFailure;
+
+  return failure && failure.error !== finalError ? { sdk_error: failure.fields } : {};
 }
 
 export function phaseFields(operation: OperationState): JsonObject {
@@ -229,11 +273,8 @@ export function failurePhaseFields(operation: OperationState, error: unknown): J
   let failure = errorChain(error)
     .map(item => operation.phaseFailures.get(item as object))
     .find(item => item !== undefined);
-  const cancellation = errorChain(error).some(
-    item => item instanceof Error && (item.name === 'TimeoutError' || item.name === 'AbortError'),
-  );
 
-  if (!failure && cancellation && isTraceContext(error)) {
+  if (!failure && isCancellation(error) && isTraceContext(error)) {
     // SDK abortable() can reject before ExecuteQuery/Session.open unwinds.
     // Snapshot the innermost active trace at cancellation, rather than guessing
     // from completed durations (which may belong to an earlier attempt).

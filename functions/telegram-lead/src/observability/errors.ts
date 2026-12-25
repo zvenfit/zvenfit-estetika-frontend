@@ -105,6 +105,14 @@ function upstreamStatus(error: unknown): number | null {
     : null;
 }
 
+/** Raw gRPC or YDB status, without DOMException's unrelated legacy codes. */
+export function numericStatusCode(error: unknown): number | undefined {
+  return errorChain(error)
+    .filter(item => !(item instanceof DOMException && ['AbortError', 'TimeoutError'].includes(item.name)))
+    .map(item => errorRecord(item)?.code)
+    .find((value): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0);
+}
+
 function numericErrorCode(error: unknown): string | undefined {
   const code = errorRecord(error)?.code;
   if (typeof code !== 'number' || !Number.isSafeInteger(code) || code < 0) {
