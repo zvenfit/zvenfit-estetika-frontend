@@ -98,11 +98,26 @@ test.describe('home', () => {
     const servicesLink = page.getByRole('link', { name: 'Услуги', exact: true });
     await expect(servicesLink).toBeVisible();
 
-    await servicesLink.click();
-    await expect(page).toHaveURL(/#services$/);
     const services = page.getByTestId('services');
-    await expect(services).toBeVisible();
-    await expect(services).toBeInViewport();
+    // Webflow briefly focuses the anchor when its scroll animation ends.
+    await Promise.all([
+      services.evaluate(element => new Promise(resolve => {
+        element.addEventListener('focus', () => resolve(), { once: true });
+      })),
+      servicesLink.click(),
+    ]);
+    await expect(page).toHaveURL(/#services$/);
+    await expect(menuToggle).toHaveAttribute('aria-expanded', 'false');
+    const header = await page.getByTestId('site-header').filter({ visible: true }).boundingBox();
+    const heading = services.getByRole('heading', { name: 'наши услуги' });
+    await expect(heading).toHaveCSS('opacity', '1');
+    await expect(heading).toBeInViewport({ ratio: 1 });
+    expect((await heading.boundingBox()).y).toBeGreaterThanOrEqual(header.y + header.height);
+    const tabs = services.getByRole('tab');
+    await expect(tabs).toHaveCount(3);
+    for (const tab of await tabs.all()) {
+      await expect(tab).toBeInViewport({ ratio: 1 });
+    }
 
     const name = 'Как вы обеспечиваете стерильность?';
     const question = page.getByRole('button', { name });
