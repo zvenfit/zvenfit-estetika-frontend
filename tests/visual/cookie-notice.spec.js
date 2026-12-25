@@ -244,8 +244,10 @@ async function isUncovered(option) {
   });
 }
 
+// Desktop and tablet share a mouse profile. Overriding the viewport makes those runs identical.
 for (const [width, height] of [[320, 568], [360, 640], [375, 667], [990, 710], [844, 390]]) {
-  test('contact options stay accessible with the notice at ' + width + 'px', async ({ page }) => {
+  test('contact options stay accessible with the notice at ' + width + 'px', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name === 'tablet-chrome');
     await page.setViewportSize({ width, height });
     await page.goto('/form/');
     await expect(notice(page)).toBeVisible();
@@ -293,7 +295,8 @@ for (const [width, height] of [[320, 568], [360, 640], [375, 667], [990, 710], [
   });
 }
 
-test('mobile booking button sits above the open notice', async ({ page }) => {
+test('mobile booking button sits above the open notice', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'tablet-chrome');
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto('/');
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight / 3));
