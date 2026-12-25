@@ -3,11 +3,11 @@
 const { test, expect } = require('@playwright/test');
 const { blockNoisyRequests } = require('./helpers');
 
-test.beforeEach(async ({ page }) => {
-  await blockNoisyRequests(page);
+test.beforeEach(async ({ page, baseURL }) => {
+  await blockNoisyRequests(page, baseURL);
 });
 
-test('lead form submits once and shows the accepted state', async ({ page }) => {
+test('lead form submits once and shows the accepted state', async ({ page, isMobile }) => {
   let requests = 0;
   let payload;
   await page.route('https://example.invalid/lead', async (route) => {
@@ -21,15 +21,27 @@ test('lead form submits once and shows the accepted state', async ({ page }) => 
   });
   await page.goto('/form/');
 
-  await page.locator('[name="name"]').fill('Анна');
-  await page.locator('[name="phone"]').fill('9991234567');
-  await expect(page.locator('#custom-select')).toHaveCSS('color', 'rgb(153, 153, 153)');
-  await page.locator('#custom-select').click();
-  await page.locator('[data-value="WhatsApp"]').click();
-  await expect(page.locator('#custom-select')).toHaveCSS('color', 'rgb(22, 22, 22)');
-  await page.locator('#wf-form-tg-send [type="submit"]').click();
+  const panel = page.getByTestId('lead-panel');
+  await panel.getByLabel('Имя', { exact: true }).fill('Анна');
+  await panel.getByLabel('Телефон', { exact: true }).fill('9991234567');
+  const contactMethod = panel.getByRole('combobox', { name: 'Как с вами связаться?' });
+  await expect(contactMethod).toHaveCSS('color', 'rgb(153, 153, 153)');
+  await contactMethod.click();
+  await panel.getByRole('option', { name: 'Написать в WhatsApp' }).click();
+  await expect(contactMethod).toHaveCSS('color', 'rgb(22, 22, 22)');
+  const submit = panel.getByRole('button', { name: 'Отправить' });
+  if (isMobile) {
+    // Reproduce scrolling down to the button before the tall form collapses.
+    await submit.evaluate(button => button.scrollIntoView({ block: 'center' }));
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+  }
+  await submit.click();
 
-  await expect(page.locator('#tg-send .success-message')).toBeVisible();
+  const success = panel.getByTestId('form-success');
+  await expect(success).toBeVisible();
+  await expect(success).toBeInViewport({ ratio: 1 });
+  const menu = await page.getByTestId('site-header').filter({ visible: true }).boundingBox();
+  expect((await success.boundingBox()).y).toBeGreaterThanOrEqual(menu.y + menu.height);
   expect(requests).toBe(1);
   expect(payload.consents).toEqual({
     version: '2026-08-14-v2',
@@ -50,15 +62,16 @@ test('newsletter explains rate limiting and moves focus to the error', async ({ 
   });
   await page.goto('/');
 
-  await page.locator('#wf-form-Form [name="phone"]').fill('9991234567');
-  const consentLinks = page.locator('#wf-form-Form .inst-warning.form a');
+  const newsletter = page.getByTestId('newsletter-form');
+  await newsletter.getByLabel('Номер телефона').fill('9991234567');
+  const consentLinks = newsletter.getByRole('link');
   await expect(consentLinks).toHaveCount(2);
   for (const link of await consentLinks.all()) {
     await expect(link).toHaveCSS('color', 'rgb(187, 122, 140)');
   }
-  await page.locator('#wf-form-Form [type="submit"]').click();
+  await newsletter.getByRole('button', { name: 'Подписаться на рассылку' }).click();
 
-  const error = page.locator('#newsletter-send .error-message');
+  const error = newsletter.getByTestId('form-error');
   await expect(error).toContainText('Подождите 10 минут');
   await expect(error).toBeFocused();
   expect(payload.consents).toEqual({
@@ -71,11 +84,15 @@ test('newsletter explains rate limiting and moves focus to the error', async ({ 
 test('forms have a safe fallback when JavaScript is disabled', async ({ browser, baseURL }) => {
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage();
+  await blockNoisyRequests(page, baseURL);
   await page.goto(`${baseURL}/form/`);
 
-  await expect(page.locator('.form-noscript')).toBeVisible();
-  await expect(page.locator('#wf-form-tg-send')).toBeHidden();
-  await expect(page.locator('.form-noscript a')).toHaveAttribute('href', 'tel:+79688440088');
+  const fallback = page.getByRole('status').filter({ hasText: 'Для онлайн-записи' });
+  await expect(fallback).toBeVisible();
+  const form = page.getByTestId('lead-form');
+  await expect(form).toHaveCount(1);
+  await expect(form).toBeHidden();
+  await expect(fallback.getByRole('link')).toHaveAttribute('href', 'tel:+79688440088');
 
   await context.close();
 });

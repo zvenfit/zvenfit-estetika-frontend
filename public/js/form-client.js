@@ -159,6 +159,7 @@
         submissionId = '';
         options.afterReset?.();
         state('success');
+        successBlock?.scrollIntoView({ block: 'nearest' });
         trackSubmission(data);
         successTimer = setTimeout(function () {
           state(null);

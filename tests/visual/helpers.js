@@ -1,17 +1,17 @@
 'use strict';
 
-/** Block analytics and third-party scripts that add noise to screenshots. */
-async function blockNoisyRequests(page) {
-  const blocked = [
-    '**/mc.yandex.ru/**',
-    '**/metrika/**',
-    '**/google-analytics.com/**',
-    '**/googletagmanager.com/**',
-  ];
+const { assetsCdnBase } = require('../../scripts/structured-data.config.json');
 
-  for (const pattern of blocked) {
-    await page.route(pattern, (route) => route.abort());
-  }
+/** Register API mocks after this guard so they take priority over blocked POSTs. */
+async function blockNoisyRequests(page, baseURL) {
+  await page.route('**/*', route => {
+    const request = route.request();
+    const url = request.url();
+    if (request.method() === 'GET' && (url.startsWith(baseURL + '/') || url.startsWith(assetsCdnBase + '/'))) {
+      return route.fallback();
+    }
+    return route.abort();
+  });
 }
 
 /** Wait until fonts and visible media are ready before screenshots. */
@@ -24,11 +24,7 @@ async function waitForVisualStable(page) {
   });
 
   await page.waitForFunction(() => {
-    const images = [...document.querySelectorAll('img:not([loading="lazy"])')];
-    if (images.length === 0) {
-      return true;
-    }
-    return images.every((img) => img.complete);
+    return [...document.images].every(img => img.loading === 'lazy' || img.complete);
   });
 
   // CSS background-image loads are not observable; short settle for CDN assets.

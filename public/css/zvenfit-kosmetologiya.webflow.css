@@ -218,6 +218,10 @@
   display: flex;
 }
 
+html:has(.site-header) :target {
+  scroll-margin-top: var(--menu-height);
+}
+
 /* Webflow subtracts the fixed header height when following section links. */
 .site-header {
   position: fixed;
@@ -1347,6 +1351,7 @@
 }
 
 .success-message {
+  scroll-margin-top: calc(var(--menu-height) + 1em);
   background-color: var(--dark-beige);
   border-radius: 5px;
 }
@@ -2549,10 +2554,6 @@ body > .footer {
 
 .cookie-notice button:hover {
   background: var(--pink);
-}
-
-html:has(.site-header) {
-  scroll-padding-top: var(--menu-height);
 }
 
 html:has(.cookie-notice:not([hidden])) {

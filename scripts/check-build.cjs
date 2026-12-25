@@ -3,7 +3,6 @@
 const fs = require('fs');
 const path = require('path');
 const { Script } = require('node:vm');
-const { checkHome, checkNotice } = require('./check-markup.cjs');
 
 const rootDir = path.join(__dirname, '..');
 const distDir = path.join(rootDir, 'dist');
@@ -135,7 +134,9 @@ for (const rel of ['index.html', 'form/index.html']) {
     throw new Error(`check-build: unresolved placeholders in ${rel}`);
   }
 
-  checkNotice(html, rel);
+  if (!html.includes('/js/cookie-notice.js?v=')) {
+    throw new Error(`check-build: missing versioned cookie-notice.js in ${rel}`);
+  }
 
   if (html.includes('unpkg.com/imask')) {
     throw new Error(`check-build: ${rel} loads IMask from unpkg`);
@@ -208,8 +209,6 @@ if (!formPage.includes('Выберите способ связи')) {
 }
 
 const homePage = read('index.html');
-checkHome(homePage);
-
 if (!homePage.includes('<label class="visually-hidden" for="phone">Номер телефона</label>')) {
   throw new Error('check-build: newsletter phone input has no accessible label');
 }

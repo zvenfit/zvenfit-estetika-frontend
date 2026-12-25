@@ -6,7 +6,7 @@ const { test, expect } = require('@playwright/test');
 const { assetsCdnBase } = require('../../scripts/structured-data.config.json');
 
 const key = 'zvenfit_cookie_notice_v1';
-const notice = page => page.locator('[data-cookie-consent]');
+const notice = page => page.getByTestId('cookie-notice');
 const dismiss = page => notice(page).getByRole('button', { name: 'Понятно', exact: true });
 const stylesheets = new Map();
 const scripts = new Map([
@@ -51,7 +51,9 @@ for (const path of ['/', '/form/']) {
   test(path + ' dismissal only remembers the notice and keeps tracking intact', async ({ page }) => {
     await page.goto(path + '?utm_source=test');
     await expect(notice(page)).toBeVisible();
+    await expect(notice(page)).toHaveCount(1);
     await expect(notice(page).getByRole('button')).toHaveCount(1);
+    await expect(dismiss(page)).toBeEnabled();
     const placeholder = notice(page).getByRole('link', { name: 'cookie и похожие технологии' });
     await expect(placeholder).toHaveAttribute('aria-disabled', 'true');
     expect(await placeholder.getAttribute('href')).toBeNull();
@@ -102,17 +104,21 @@ test('the open notice leaves footer links reachable without permanent padding', 
   await page.goto('/#contact');
   await expect(notice(page)).toBeVisible();
   if (page.viewportSize().width <= 991) {
-    await expect(page.locator('body')).not.toHaveCSS('padding-bottom', '0px');
+    await expect(page.getByTestId('page-body')).not.toHaveCSS('padding-bottom', '0px');
   }
-  await page.locator('footer a').last().click({ trial: true });
+  await page.getByRole('contentinfo').getByRole('link', { name: 'Положение об обработке персональных данных' }).click({ trial: true });
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
-  await expect(page.locator('body')).toHaveCSS('padding-bottom', '0px');
+  await expect(page.getByTestId('page-body')).toHaveCSS('padding-bottom', '0px');
 });
 
 async function expectDocumentLinksClear(page) {
   const box = await notice(page).boundingBox();
-  for (const href of ['/privacy/', '/personal-data-processing/']) {
-    const link = page.locator(`footer a[href="${href}"]`);
+  for (const [name, href] of [
+    ['Политика защиты и обработки персональных данных', '/privacy/'],
+    ['Положение об обработке персональных данных', '/personal-data-processing/'],
+  ]) {
+    const link = page.getByRole('contentinfo').getByRole('link', { name });
+    await expect(link).toHaveAttribute('href', href);
     await expect(link).toBeInViewport({ ratio: 1 });
     // Measure the text itself, including wrapped lines. A trial click can scroll the page.
     const covered = await link.evaluate((element, banner) => {
@@ -127,8 +133,8 @@ async function expectDocumentLinksClear(page) {
 }
 
 async function expectContactsClear(page) {
-  const header = await page.locator('.site-header').boundingBox();
-  const heading = await page.locator('#contact h2').boundingBox();
+  const header = await page.getByTestId('site-header').boundingBox();
+  const heading = await page.getByRole('contentinfo').getByRole('heading').boundingBox();
   expect(heading.y).toBeGreaterThanOrEqual(header.y + header.height);
   await expectDocumentLinksClear(page);
 }
@@ -138,11 +144,11 @@ test('first Contacts click leaves both document links clear at 1024×768', async
   await page.setViewportSize({ width: 1024, height: 768 });
   await page.goto('/');
   await expect(notice(page)).toBeVisible();
-  await page.locator('.menu a[href="#contact"]').click();
-  await expect(page.locator('.footer-block')).toHaveCSS('opacity', '1');
+  await page.getByRole('link', { name: 'Контакты' }).click();
+  await expect(page.getByTestId('footer-block')).toHaveCSS('opacity', '1');
   expect((await notice(page).boundingBox()).width).toBeLessThanOrEqual(400);
   await expectContactsClear(page);
-  await expect(page.locator('body')).toHaveCSS('padding-bottom', '0px');
+  await expect(page.getByTestId('page-body')).toHaveCSS('padding-bottom', '0px');
 });
 
 for (const [width, height, motion = 'no-preference'] of [
@@ -162,9 +168,10 @@ for (const [width, height, motion = 'no-preference'] of [
     await expect(notice(page)).toBeVisible();
     await page.getByRole('button', { name: 'Меню' }).tap();
     await page.getByRole('link', { name: 'Контакты' }).tap();
-    await expect(page.locator('#contact')).toBeInViewport();
-    await expect(page.locator('.footer-block')).toHaveCSS('opacity', '1');
-    await page.locator('.brands img').evaluateAll(images => Promise.all(images.map(img => img.decode())));
+    await expect(page.getByRole('contentinfo')).toBeInViewport();
+    await expect(page.getByTestId('footer-block')).toHaveCSS('opacity', '1');
+    await page.getByTestId('partners').evaluate(block => Promise.all(Array.from(document.images)
+      .filter(img => block.contains(img)).map(img => img.decode())));
     await expectContactsClear(page);
   });
 }
@@ -174,7 +181,7 @@ test('opening a shared Contacts link clears the header and notice', async ({ pag
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/#contact');
   await expect(notice(page)).toBeVisible();
-  await expect(page.locator('.footer-block')).toHaveCSS('opacity', '1');
+  await expect(page.getByTestId('footer-block')).toHaveCSS('opacity', '1');
   await expectContactsClear(page);
 });
 
@@ -183,7 +190,7 @@ for (const path of ['/', '/form/']) {
     test.skip(testInfo.project.name !== 'mobile-chrome');
     await page.setViewportSize({ width: 360, height: 800 });
     await page.goto(path);
-    const icons = page.locator('footer .socials a');
+    const icons = page.getByTestId('footer-socials').getByRole('link');
     const boxes = await icons.evaluateAll(links => links.map(link => link.getBoundingClientRect().toJSON()));
     expect(boxes).toHaveLength(6);
     for (const box of boxes) {
@@ -200,11 +207,11 @@ for (const path of ['/', '/form/']) {
     }
     await page.goto(path);
     await expect(notice(page)).toBeVisible();
-    const body = page.locator('body');
+    const body = page.getByTestId('page-body');
     const scrollToBottom = () => page.evaluate(() =>
       window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
     await scrollToBottom();
-    await expect(page.locator('.footer-block')).toHaveCSS('opacity', '1');
+    await expect(page.getByTestId('footer-block')).toHaveCSS('opacity', '1');
     const narrow = page.viewportSize().width <= 991;
     if (narrow) {
       await expect(body).not.toHaveCSS('padding-bottom', '0px');
@@ -246,7 +253,7 @@ for (const [width, height] of [[320, 568], [360, 640], [375, 667], [990, 710], [
     const options = page.getByRole('option');
     if (width <= 375) {
       const top = (await notice(page).boundingBox()).y;
-      for (const field of [page.locator('#contact-method-label'), combo]) {
+      for (const field of [page.getByTestId('contact-method-label'), combo]) {
         const box = await field.boundingBox();
         expect(box.y + box.height).toBeLessThanOrEqual(top);
       }
@@ -254,7 +261,7 @@ for (const [width, height] of [[320, 568], [360, 640], [375, 667], [990, 710], [
     }
     for (const mode of ['Enter', 'Space', 'click', 'ArrowDown']) {
       await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
-      await page.locator('[name="name"]').focus();
+      await page.getByLabel('Имя', { exact: true }).focus();
       await page.keyboard.press('Tab');
       await page.keyboard.press('Tab');
       await expect(combo).toBeFocused();
@@ -264,7 +271,7 @@ for (const [width, height] of [[320, 568], [360, 640], [375, 667], [990, 710], [
         await page.keyboard.press(mode);
       }
       await expect(options).toHaveCount(4);
-      const menu = await page.locator('.menu_mobile').boundingBox();
+      const menu = await page.getByTestId('site-header').boundingBox();
       const list = await page.getByRole('listbox').boundingBox();
       expect(list.y).toBeGreaterThanOrEqual(menu.y + menu.height);
       expect(list.y + list.height).toBeLessThanOrEqual((await notice(page).boundingBox()).y);
@@ -281,7 +288,7 @@ for (const [width, height] of [[320, 568], [360, 640], [375, 667], [990, 710], [
       await combo.click();
       await page.getByRole('option', { name }).click();
       await expect(combo).toHaveText(name);
-      await expect(page.locator('[name="telegram_username"]')).toBeVisible({ visible: name.endsWith('Telegram') });
+      await expect(page.getByLabel('Ваш username в Telegram')).toBeVisible({ visible: name.endsWith('Telegram') });
     }
   });
 }
@@ -290,7 +297,8 @@ test('mobile booking button sits above the open notice', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto('/');
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight / 3));
-  const booking = page.locator('.mobile-booking-cta.is-visible');
+  const booking = page.getByTestId('mobile-booking');
+  await expect(booking).toHaveAttribute('aria-hidden', 'false');
   await expect(booking).toBeVisible();
   await expect(notice(page)).toBeVisible();
   await expect.poll(async () => {
@@ -307,18 +315,33 @@ async function submitForm(page, form) {
     submissions.push(route.request().postDataJSON());
     return route.fulfill({ status: 202, json: { ok: true, submission_id: 'synthetic' } });
   });
-  if (form === 'lead') {
-    await page.locator('[name="name"]').fill('Анна');
-    await page.getByRole('combobox').press('ArrowDown');
-    await page.keyboard.press('Enter');
+  const lead = form === 'lead';
+  const panel = page.getByTestId(lead ? 'lead-panel' : 'newsletter-form');
+  if (lead) {
+    await panel.getByLabel('Имя', { exact: true }).fill('Анна');
+    await panel.getByRole('combobox').click();
+    await panel.getByRole('option', { name: 'Написать в WhatsApp' }).click();
   }
-  await page.locator('[name="phone"]').fill('9991234567');
-  const submit = page.locator('form [type="submit"]');
-  await submit.evaluate(element => element.scrollIntoView({ block: 'center' }));
-  await submit.click();
-  await expect(page.locator('.success-message')).toBeVisible();
+  await panel.getByLabel(lead ? 'Телефон' : 'Номер телефона', { exact: true }).fill('9991234567');
+  await panel.getByRole('button', { name: lead ? 'Отправить' : 'Подписаться на рассылку' }).click();
+
+  const success = panel.getByTestId('form-success');
+  await expect(success).toBeVisible();
+  await expect(success).toBeInViewport({ ratio: 1 });
+  const header = await page.getByTestId('site-header').boundingBox();
+  const box = await success.boundingBox();
+  const banner = await notice(page).boundingBox();
+  expect(box.y).toBeGreaterThanOrEqual(header.y + header.height);
+  if (banner) {
+    expect(box.y + box.height).toBeLessThanOrEqual(banner.y);
+  }
   expect(submissions).toHaveLength(1);
-  expect(submissions[0].utm).toEqual({ utm_source: 'test', utm_medium: 'cpc' });
+  expect(submissions[0]).toMatchObject({
+    form_type: form,
+    phone: '+7 (999) 123-45-67',
+    ...(lead ? { name: 'Анна', service: 'WhatsApp' } : {}),
+    utm: { utm_source: 'test', utm_medium: 'cpc' },
+  });
   expect(await page.evaluate(() => window.dataLayer.filter(item => item.form_type))).toEqual([
     { event: 'form_submit_attempt', form_type: form },
     { event: 'form_submitted', form_type: form },

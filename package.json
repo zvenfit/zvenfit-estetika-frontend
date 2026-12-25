@@ -8,7 +8,7 @@
     "dev:mock": "npm run build:functions && node mock-server.js",
     "build": "node scripts/build-static.cjs",
     "build:functions": "npm run build --prefix functions/telegram-lead",
-    "lint:public": "eslint \"public/js/**/*.js\" \"scripts/build-static.cjs\" \"scripts/check-performance-budget.cjs\" \"mock-server.js\" --no-error-on-unmatched-pattern",
+    "lint:public": "eslint \"public/js/**/*.js\" \"tests/visual/**/*.js\" \"scripts/build-static.cjs\" \"scripts/check-performance-budget.cjs\" \"mock-server.js\" --no-error-on-unmatched-pattern",
     "lint:function": "npm run typecheck --prefix functions/telegram-lead",
     "test:lead-fn": "npm test --prefix functions/telegram-lead",
     "test:lead-fn:offline": "npm run test:offline --prefix functions/telegram-lead",
@@ -22,9 +22,9 @@
     "smoke:production": "node scripts/smoke-production.cjs",
     "check:upstream-parity": "node scripts/check-upstream-parity.cjs",
     "test": "npm run lint:public && npm run test:unit && npm run test:monitoring && npm run test:build",
-    "test:ui": "playwright test tests/visual/newsletter-fallback.spec.js tests/visual/cookie-notice.spec.js",
-    "test:visual": "playwright test",
-    "test:visual:update": "playwright test --update-snapshots",
+    "test:ui": "playwright test --grep-invert @visual --update-snapshots=none",
+    "test:visual": "playwright test --grep @visual --update-snapshots=none",
+    "test:visual:update": "playwright test --grep @visual --update-snapshots=changed",
     "deploy:yc": "aws s3 sync ./dist \"s3://${YC_S3_BUCKET:-zvenfit-estetika-frontend}\" --delete --exclude \"*.html\" --exclude \"robots.txt\" --exclude \"sitemap.xml\" --cache-control \"public, max-age=31536000, immutable\" --metadata-directive REPLACE --endpoint-url https://storage.yandexcloud.net --region ru-1 && aws s3 sync ./dist \"s3://${YC_S3_BUCKET:-zvenfit-estetika-frontend}\" --delete --exclude \"*\" --include \"robots.txt\" --include \"sitemap.xml\" --cache-control \"no-cache, must-revalidate\" --metadata-directive REPLACE --endpoint-url https://storage.yandexcloud.net --region ru-1 && aws s3 sync ./dist \"s3://${YC_S3_BUCKET:-zvenfit-estetika-frontend}\" --delete --exclude \"*\" --include \"*.html\" --cache-control \"no-cache, must-revalidate\" --metadata-directive REPLACE --endpoint-url https://storage.yandexcloud.net --region ru-1",
     "setup:storage": "bash scripts/setup-storage.sh",
     "deploy:lead-fn": "bash scripts/deploy-telegram-lead.sh"
@@ -36,7 +36,6 @@
     "eslint": "^8.57.1",
     "imask": "7.6.1",
     "jquery": "3.5.1",
-    "linkedom": "0.18.15",
     "serve": "^14.2.4"
   }
 }

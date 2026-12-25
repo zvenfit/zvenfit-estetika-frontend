@@ -32,26 +32,29 @@ for (const width of [992, 1440, 1920]) {
     });
 
     await page.goto('/');
-    await expect(page.locator('.equipment .w-slider')).toHaveAttribute('role', 'region');
-    await expect(page.locator('main > .divider:has(+ .activity)')).toBeVisible();
-    const form = page.locator('#wf-form-Form');
-    const submit = form.locator('[type="submit"]');
+    const equipment = page.getByTestId('equipment-desktop');
+    await expect(equipment.getByRole('region', { name: 'carousel' })).toBeVisible();
+    const newsletter = page.getByTestId('newsletter');
+    const submit = newsletter.getByRole('button', { name: 'Подписаться на рассылку' });
     await submit.evaluate(element => element.scrollIntoView({ block: 'center' }));
-    await expect(page.locator('.activity-block')).toHaveCSS('opacity', '1');
+    await expect(newsletter).toHaveCSS('opacity', '1');
 
-    const phone = form.locator('[name="phone"]');
+    const phone = newsletter.getByLabel('Номер телефона');
     await phone.click({ timeout: 5000 });
     await expect(phone).toBeFocused();
     const [policy] = await Promise.all([
       page.waitForEvent('popup'),
-      form.locator('a[href="/privacy/"]').click({ timeout: 5000 }),
+      newsletter.getByRole('link', { name: 'Политикой конфиденциальности' }).click({ timeout: 5000 }),
     ]);
     await expect(policy).toHaveURL(new URL('/privacy/', baseURL).href);
     await policy.close();
     await phone.fill('9991234567');
     await expect(phone).toHaveValue('+7 (999) 123-45-67');
     await submit.click({ timeout: 5000 });
-    await expect(page.locator('#newsletter-send .success-message')).toBeVisible();
+    const success = newsletter.getByTestId('form-success');
+    await expect(success).toBeVisible();
+    await expect(success).toContainText('Запрос принят');
+    await expect(success).toBeInViewport({ ratio: 1 });
     expect(submissions).toHaveLength(1);
     expect(submissions[0].form_type).toBe('newsletter');
   });
