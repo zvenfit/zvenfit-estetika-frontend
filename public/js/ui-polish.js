@@ -43,39 +43,34 @@
     });
   }
 
-  var mobileBooking = document.querySelector('.mobile-booking-cta');
+  var booking = document.querySelector('.mobile-booking-cta');
   var hero = document.querySelector('.home-hero');
   var footer = document.querySelector('#contact');
 
-  if (!mobileBooking || !hero || !footer || !('IntersectionObserver' in window)) {
+  if (!booking || !hero || !footer || !window.IntersectionObserver) {
     return;
   }
 
-  var heroVisible = true;
-  var footerVisible = false;
-
-  function updateMobileBooking() {
-    var shouldShow = !heroVisible && !footerVisible;
-    mobileBooking.classList.toggle('is-visible', shouldShow);
-    mobileBooking.setAttribute('aria-hidden', shouldShow ? 'false' : 'true');
-    mobileBooking.tabIndex = shouldShow ? 0 : -1;
+  // An instant anchor jump needs the bottom inset before the observer fires.
+  if (location.hash === '#contact') {
+    footer.classList.add('in-view');
+  }
+  if (reducedMotion) {
+    document.querySelector('.menu_mobile a[href="#contact"]')?.addEventListener('click', () => {
+      footer.classList.add('in-view');
+    });
   }
 
-  var bookingObserver = new IntersectionObserver(function (entries) {
-    entries.forEach(function (entry) {
-      if (entry.target === hero) {
-        heroVisible = entry.isIntersecting;
-      }
-
-      if (entry.target === footer) {
-        footerVisible = entry.isIntersecting;
-      }
-    });
-
-    updateMobileBooking();
+  var bookingObserver = new IntersectionObserver(entries => {
+    for (const { target, isIntersecting } of entries) {
+      target.classList.toggle('in-view', isIntersecting);
+    }
+    var visible = !hero.matches('.in-view') && !footer.matches('.in-view');
+    booking.classList.toggle('is-visible', visible);
+    booking.setAttribute('aria-hidden', String(!visible));
+    booking.tabIndex = visible ? 0 : -1;
   }, { threshold: 0.01 });
 
   bookingObserver.observe(hero);
   bookingObserver.observe(footer);
-  updateMobileBooking();
 }());

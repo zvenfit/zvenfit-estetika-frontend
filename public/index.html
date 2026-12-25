@@ -29,38 +29,40 @@
   <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KQT53D6V"
   height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
   <!-- End Google Tag Manager (noscript) -->
-  <div class="w-layout-blockcontainer menu_mobile w-container">
-    <a href="/" aria-current="page" class="logo w-nav-brand w--current"><img src="https://storage.yandexcloud.net/zvenfit-estetika/images/logo/logo-mark.svg" width="150" height="55" loading="lazy" alt="Звенфит Эстетика" class="image-6"></a>
-    <div data-hover="false" data-delay="0" class="dropdown w-dropdown">
-      <div class="dropdown-toggle w-dropdown-toggle">
-        <div class="icon-4 w-icon-dropdown-toggle"></div>
-        <div class="text-block-3">Меню</div>
+  <header data-testid="site-header" class="site-header">
+    <div class="w-layout-blockcontainer menu_mobile w-container">
+      <a href="/" aria-current="page" class="logo w-nav-brand w--current"><img src="https://storage.yandexcloud.net/zvenfit-estetika/images/logo/logo-mark.svg" width="150" height="55" loading="lazy" alt="Звенфит Эстетика" class="image-6"></a>
+      <div data-hover="false" data-delay="0" class="dropdown w-dropdown">
+        <div class="dropdown-toggle w-dropdown-toggle">
+          <div class="icon-4 w-icon-dropdown-toggle"></div>
+          <div class="text-block-3">Меню</div>
+        </div>
+        <nav class="dropdown-list w-dropdown-list">
+          <a href="#services" class="dropdown-link w-dropdown-link">Услуги</a>
+          <a href="#about" class="dropdown-link-2 w-dropdown-link">О нас</a>
+          <a href="#contact" class="dropdown-link-3 w-dropdown-link">Контакты</a>
+          <a href="/form/" class="dropdown-link-4 w-dropdown-link">Связаться</a>
+        </nav>
       </div>
-      <nav class="dropdown-list w-dropdown-list">
-        <a href="#services" class="dropdown-link w-dropdown-link">Услуги</a>
-        <a href="#about" class="dropdown-link-2 w-dropdown-link">О нас</a>
-        <a href="#contact" class="dropdown-link-3 w-dropdown-link">Контакты</a>
-        <a href="/form/" class="dropdown-link-4 w-dropdown-link">Связаться</a>
-      </nav>
     </div>
-  </div>
-  <div class="w-layout-blockcontainer menu w-container">
-    <section class="section">
-      <a href="/" aria-current="page" class="logo w-nav-brand w--current"><img src="https://storage.yandexcloud.net/zvenfit-estetika/images/logo/logo-full.svg" loading="lazy" alt="Звенфит Эстетика"></a>
-      <div class="navigation">
-        <a href="#services" class="menu-item w-inline-block">
-          <div class="menu-txt">Услуги</div>
-        </a>
-        <a href="#about" class="menu-item w-inline-block">
-          <div class="menu-txt">О нас</div>
-        </a>
-        <a href="#contact" class="menu-item w-inline-block">
-          <div class="menu-txt">Контакты</div>
-        </a>
-        <a href="/form/" class="button w-button">Связаться с нами</a>
-      </div>
-    </section>
-  </div>
+    <div class="w-layout-blockcontainer menu w-container">
+      <section class="section">
+        <a href="/" aria-current="page" class="logo w-nav-brand w--current"><img src="https://storage.yandexcloud.net/zvenfit-estetika/images/logo/logo-full.svg" loading="lazy" alt="Звенфит Эстетика"></a>
+        <div class="navigation">
+          <a href="#services" class="menu-item w-inline-block">
+            <div class="menu-txt">Услуги</div>
+          </a>
+          <a href="#about" class="menu-item w-inline-block">
+            <div class="menu-txt">О нас</div>
+          </a>
+          <a href="#contact" class="menu-item w-inline-block">
+            <div class="menu-txt">Контакты</div>
+          </a>
+          <a href="/form/" class="button w-button">Связаться с нами</a>
+        </div>
+      </section>
+    </div>
+  </header>
   <main>
   <div data-testid="home-hero" class="w-layout-blockcontainer home-hero w-container">
     <div class="main-wrap">
@@ -456,9 +458,22 @@
     </div>
   </div>
   <div class="divider"></div>
-  <div class="w-layout-blockcontainer brands w-container">
+  <div data-testid="partners" class="w-layout-blockcontainer brands w-container">
     <h2 class="h2 italic center">Работаем с брендами, которые дают результат и которых нет на маркетплейсах</h2>
-    <div class="w-layout-grid grid"><img src="https://storage.yandexcloud.net/zvenfit-estetika/images/partners/brand-01.webp" loading="lazy" alt=""><img src="https://storage.yandexcloud.net/zvenfit-estetika/images/partners/brand-02.webp" loading="lazy" alt=""><img src="https://storage.yandexcloud.net/zvenfit-estetika/images/partners/brand-03.webp" loading="lazy" alt=""><img src="https://storage.yandexcloud.net/zvenfit-estetika/images/partners/brand-04.webp" loading="lazy" alt=""><img src="https://storage.yandexcloud.net/zvenfit-estetika/images/partners/brand-05.webp" loading="lazy" alt=""><img src="https://storage.yandexcloud.net/zvenfit-estetika/images/partners/brand-06.webp" loading="lazy" alt=""><img src="https://storage.yandexcloud.net/zvenfit-estetika/images/partners/brand-07.webp" loading="lazy" alt=""><img src="https://storage.yandexcloud.net/zvenfit-estetika/images/partners/brand-08.webp" loading="lazy" alt=""><img src="https://storage.yandexcloud.net/zvenfit-estetika/images/partners/brand-09.webp" loading="lazy" alt=""><img src="https://storage.yandexcloud.net/zvenfit-estetika/images/partners/brand-10.webp" loading="lazy" alt=""><img src="https://storage.yandexcloud.net/zvenfit-estetika/images/partners/brand-11.webp" loading="lazy" alt=""><img src="https://storage.yandexcloud.net/zvenfit-estetika/images/partners/brand-12.webp" loading="lazy" alt=""></div>
+    <div class="w-layout-grid grid">
+      <img src="https://storage.yandexcloud.net/zvenfit-estetika/images/partners/brand-01.webp" width="240" height="100" loading="lazy" alt="">
+      <img src="https://storage.yandexcloud.net/zvenfit-estetika/images/partners/brand-02.webp" width="240" height="100" loading="lazy" alt="">
+      <img src="https://storage.yandexcloud.net/zvenfit-estetika/images/partners/brand-03.webp" width="159" height="100" loading="lazy" alt="">
+      <img src="https://storage.yandexcloud.net/zvenfit-estetika/images/partners/brand-04.webp" width="147" height="100" loading="lazy" alt="">
+      <img src="https://storage.yandexcloud.net/zvenfit-estetika/images/partners/brand-05.webp" width="240" height="100" loading="lazy" alt="">
+      <img src="https://storage.yandexcloud.net/zvenfit-estetika/images/partners/brand-06.webp" width="215" height="100" loading="lazy" alt="">
+      <img src="https://storage.yandexcloud.net/zvenfit-estetika/images/partners/brand-07.webp" width="200" height="100" loading="lazy" alt="">
+      <img src="https://storage.yandexcloud.net/zvenfit-estetika/images/partners/brand-08.webp" width="145" height="100" loading="lazy" alt="">
+      <img src="https://storage.yandexcloud.net/zvenfit-estetika/images/partners/brand-09.webp" width="187" height="100" loading="lazy" alt="">
+      <img src="https://storage.yandexcloud.net/zvenfit-estetika/images/partners/brand-10.webp" width="145" height="100" loading="lazy" alt="">
+      <img src="https://storage.yandexcloud.net/zvenfit-estetika/images/partners/brand-11.webp" width="141" height="100" loading="lazy" alt="">
+      <img src="https://storage.yandexcloud.net/zvenfit-estetika/images/partners/brand-12.webp" width="172" height="100" loading="lazy" alt="">
+    </div>
   </div>
   <div class="divider"></div>
   <div class="w-layout-blockcontainer qa w-container">
@@ -537,9 +552,14 @@
   </div>
   <div class="divider"></div>
   </main>
+  <section data-testid="cookie-notice" class="cookie-notice" data-cookie-consent aria-label="Использование cookie" hidden>
+    <p>Мы используем <a role="link" aria-disabled="true">cookie и похожие технологии</a> для работы сайта и анализа посещаемости.</p>
+    <button type="button" data-cookie-dismiss>Понятно</button>
+  </section>
+  <script src="/js/cookie-notice.js" defer></script>
   <a href="/form/" data-testid="mobile-booking" class="mobile-booking-cta" aria-hidden="true" tabindex="-1">Записаться</a>
   <footer id="contact" class="w-layout-blockcontainer footer w-container">
-    <div class="footer-block">
+    <div data-testid="footer-block" class="footer-block">
       <div class="footer-h-txt-wrap">
         <h2 class="heading">Будем рады видеть вас у нас в студии!</h2>
         <div class="footer-txt-wrap">

@@ -36,6 +36,7 @@ for (const rel of [
   'personal-data-processing/index.html',
   'css/zvenfit-kosmetologiya.webflow.min.css',
   'css/legal-documents.min.css',
+  'js/cookie-notice.js',
 ]) read(rel);
 
 const files = walk(distDir);
@@ -131,6 +132,10 @@ for (const rel of ['index.html', 'form/index.html']) {
   const html = read(rel);
   if (html.includes('__LEAD_API_URL__') || html.includes('__ASSET_VERSION__')) {
     throw new Error(`check-build: unresolved placeholders in ${rel}`);
+  }
+
+  if (!html.includes('/js/cookie-notice.js?v=')) {
+    throw new Error(`check-build: missing versioned cookie-notice.js in ${rel}`);
   }
 
   if (html.includes('unpkg.com/imask')) {

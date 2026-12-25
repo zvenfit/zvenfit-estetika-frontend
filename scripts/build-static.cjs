@@ -39,6 +39,7 @@ const CACHE_BUST_SCRIPTS = [
   'back-button.js',
   'social-links.js',
   'ui-polish.js',
+  'cookie-notice.js',
 ];
 
 function loadEnvFile(filename) {

@@ -74,6 +74,12 @@ test('newsletter explains rate limiting and moves focus to the error', async ({ 
   const error = newsletter.getByTestId('form-error');
   await expect(error).toContainText('Подождите 10 минут');
   await expect(error).toBeFocused();
+  await expect(error).toBeInViewport({ ratio: 1 });
+  // A fixed notice may cover the message even when its box is inside the viewport.
+  await expect.poll(() => error.evaluate(message => {
+    const { left, right, top, bottom } = message.getBoundingClientRect();
+    return [top + 1, bottom - 1].every(y => message.contains(document.elementFromPoint((left + right) / 2, y)));
+  })).toBe(true);
   expect(payload.consents).toEqual({
     version: '2026-08-14-v2',
     personal_data: true,
