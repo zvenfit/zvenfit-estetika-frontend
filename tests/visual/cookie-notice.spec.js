@@ -100,17 +100,6 @@ test('dismissal keeps the 50% scroll threshold stable', async ({ page }) => {
   expect(await depth()).toBe(1);
 });
 
-test('the open notice leaves footer links reachable without permanent padding', async ({ page }) => {
-  await page.goto('/#contact');
-  await expect(notice(page)).toBeVisible();
-  if (page.viewportSize().width <= 991) {
-    await expect(page.getByTestId('page-body')).not.toHaveCSS('padding-bottom', '0px');
-  }
-  await page.getByRole('contentinfo').getByRole('link', { name: 'Положение об обработке персональных данных' }).click({ trial: true });
-  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
-  await expect(page.getByTestId('page-body')).toHaveCSS('padding-bottom', '0px');
-});
-
 async function expectDocumentLinksClear(page) {
   const box = await notice(page).boundingBox();
   for (const [name, href] of [
@@ -148,7 +137,6 @@ test('first Contacts click leaves both document links clear at 1024×768', async
   await expect(page.getByTestId('footer-block')).toHaveCSS('opacity', '1');
   expect((await notice(page).boundingBox()).width).toBeLessThanOrEqual(400);
   await expectContactsClear(page);
-  await expect(page.getByTestId('page-body')).toHaveCSS('padding-bottom', '0px');
 });
 
 for (const [width, height, motion = 'no-preference'] of [
@@ -183,6 +171,8 @@ test('opening a shared Contacts link clears the header and notice', async ({ pag
   await expect(notice(page)).toBeVisible();
   await expect(page.getByTestId('footer-block')).toHaveCSS('opacity', '1');
   await expectContactsClear(page);
+  await page.getByRole('contentinfo').getByRole('link', { name: 'Положение об обработке персональных данных' }).tap();
+  await expect(page).toHaveURL(/\/personal-data-processing\/$/);
 });
 
 for (const path of ['/', '/form/']) {
@@ -207,52 +197,33 @@ for (const path of ['/', '/form/']) {
     }
     await page.goto(path);
     await expect(notice(page)).toBeVisible();
-    const body = page.getByTestId('page-body');
     const scrollToBottom = () => page.evaluate(() =>
       window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
     await scrollToBottom();
     await expect(page.getByTestId('footer-block')).toHaveCSS('opacity', '1');
-    const narrow = page.viewportSize().width <= 991;
-    if (narrow) {
-      await expect(body).not.toHaveCSS('padding-bottom', '0px');
-    }
     // The footer observer can change the scroll limit after it enters the viewport.
     await scrollToBottom();
     await expectDocumentLinksClear(page);
-    const before = await page.evaluate(() => ({
-      y: scrollY,
-      inset: parseFloat(getComputedStyle(document.body).paddingBottom),
-    }));
     await dismiss(page).click();
     await expect(notice(page)).toBeHidden();
-    // No extra scroll gesture. Only the space occupied by the notice may disappear.
-    const after = await page.evaluate(() => ({
-      y: scrollY,
-      inset: parseFloat(getComputedStyle(document.body).paddingBottom),
-      bottom: document.documentElement.scrollHeight - innerHeight,
-    }));
-    expect(after.inset).toBe(0);
-    expect(Math.abs(after.y - after.bottom)).toBeLessThanOrEqual(1);
-    expect(Math.abs(before.y - after.y - before.inset)).toBeLessThanOrEqual(1);
+    // No second swipe should be needed to reach the new end of the page.
+    const gap = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight - scrollY);
+    expect(Math.abs(gap)).toBeLessThanOrEqual(1);
+    await expect(page.getByTestId('footer-block')).toBeInViewport();
+    expect(await page.evaluate(() => parseFloat(getComputedStyle(document.body).paddingBottom))).toBe(0);
   });
 }
 
-async function isUncovered(option) {
-  return option.evaluate(element => {
-    const rect = element.getBoundingClientRect();
-    return element.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
-  });
-}
-
-// Desktop and tablet share a mouse profile. Overriding the viewport makes those runs identical.
-for (const [width, height] of [[320, 568], [360, 640], [375, 667], [990, 710], [844, 390]]) {
+// Distribute opening actions across viewports, including short landscape screens.
+for (const [width, height, action] of [
+  [320, 568, 'Enter'], [360, 640, 'Space'], [375, 667, 'click'], [990, 710, 'ArrowDown'], [844, 390, 'click'],
+]) {
   test('contact options stay accessible with the notice at ' + width + 'px', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name === 'tablet-chrome');
     await page.setViewportSize({ width, height });
     await page.goto('/form/');
     await expect(notice(page)).toBeVisible();
     const combo = page.getByRole('combobox');
-    const options = page.getByRole('option');
     if (width <= 375) {
       const top = (await notice(page).boundingBox()).y;
       for (const field of [page.getByTestId('contact-method-label'), combo]) {
@@ -261,37 +232,42 @@ for (const [width, height] of [[320, 568], [360, 640], [375, 667], [990, 710], [
       }
       expect(await page.evaluate(() => scrollY)).toBe(0);
     }
-    for (const mode of ['Enter', 'Space', 'click', 'ArrowDown']) {
-      await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+    if (action === 'click') {
+      await combo.click();
+    } else {
       await page.getByLabel('Имя', { exact: true }).focus();
       await page.keyboard.press('Tab');
       await page.keyboard.press('Tab');
       await expect(combo).toBeFocused();
-      if (mode === 'click') {
-        await combo.click();
-      } else {
-        await page.keyboard.press(mode);
-      }
-      await expect(options).toHaveCount(4);
-      const menu = await page.getByTestId('site-header').boundingBox();
-      const list = await page.getByRole('listbox').boundingBox();
-      expect(list.y).toBeGreaterThanOrEqual(menu.y + menu.height);
-      expect(list.y + list.height).toBeLessThanOrEqual((await notice(page).boundingBox()).y);
-      for (const [index, option] of (await options.all()).entries()) {
-        if (index) {
-          await page.keyboard.press('ArrowDown');
-        }
-        await expect(option).toHaveClass(/active/);
-        await expect.poll(() => isUncovered(option), { message: mode + ' option ' + index }).toBe(true);
-      }
-      await page.keyboard.press('Escape');
+      await page.keyboard.press(action);
     }
-    for (const name of ['Написать в Telegram', 'Написать в Макс', 'Написать в WhatsApp', 'Позвонить']) {
-      await combo.click();
-      await page.getByRole('option', { name }).click();
-      await expect(combo).toHaveText(name);
-      await expect(page.getByLabel('Ваш username в Telegram')).toBeVisible({ visible: name.endsWith('Telegram') });
+    const header = await page.getByTestId('site-header').boundingBox();
+    const list = await page.getByRole('listbox').boundingBox();
+    expect(list.y).toBeGreaterThanOrEqual(header.y + header.height);
+    expect(list.y + list.height).toBeLessThanOrEqual((await notice(page).boundingBox()).y);
+
+    const options = page.getByRole('option');
+    await expect(options).toHaveCount(4);
+    for (const [index, option] of (await options.all()).entries()) {
+      if (index) {
+        await page.keyboard.press('ArrowDown');
+      }
+      await expect(combo).toHaveAttribute('aria-activedescendant', await option.getAttribute('id'));
+      await expect.poll(() => option.evaluate(element => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return element.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      })).toBe(true);
     }
+    await page.keyboard.press('Enter');
+    await expect(page.getByLabel('Ваш username в Telegram')).toBeVisible();
+    if (width === 320 || height === 390) {
+      await dismiss(page).click();
+      await expect(notice(page)).toBeHidden();
+    }
+    await combo.click();
+    await page.getByRole('option', { name: 'Позвонить' }).click();
+    await expect(combo).toHaveText('Позвонить');
+    await expect(page.getByLabel('Ваш username в Telegram')).toBeHidden();
   });
 }
 

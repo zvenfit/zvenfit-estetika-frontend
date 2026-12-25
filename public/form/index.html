@@ -96,24 +96,24 @@
   }
 }
 @media (min-width: 768px) and (max-width: 991px) and (max-height: 500px) {
-  .select-options {
+  body:has(.cookie-notice:not([hidden])) .select-options {
     grid-template-columns: 1fr 1fr;
   }
 }
 @media (max-width: 479px) and (max-height: 700px) {
-  .form-wrap-block { padding-top: 20px; }
-  .form-block-2 { margin-top: 14px; }
+  body:has(.cookie-notice:not([hidden])) .form-wrap-block { padding-top: 20px; }
+  body:has(.cookie-notice:not([hidden])) .form-block-2 { margin-top: 14px; }
 }
 @media (max-width: 479px) and (max-height: 660px) {
-  .form-wrap-block { padding-top: 12px; }
-  .form-block-2 { margin-top: 10px; }
-  .form-wrap-block .heading.center { font-size: 20px; letter-spacing: -.03em; }
-  .form-2 { gap: 4px; line-height: 1.1; }
-  .form-2 .text-field-2 { margin-bottom: 4px; height: 44px; }
+  body:has(.cookie-notice:not([hidden])) .form-wrap-block { padding-top: 12px; }
+  body:has(.cookie-notice:not([hidden])) .form-block-2 { margin-top: 10px; }
+  body:has(.cookie-notice:not([hidden])) .form-wrap-block .heading.center { font-size: 20px; letter-spacing: -.03em; }
+  body:has(.cookie-notice:not([hidden])) .form-2 { gap: 4px; line-height: 1.1; }
+  body:has(.cookie-notice:not([hidden])) .form-2 .text-field-2 { margin-bottom: 4px; height: 44px; }
 }
 </style>
 </head>
-<body data-testid="page-body" class="body">
+<body class="body">
   <!-- Google Tag Manager (noscript) -->
   <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KQT53D6V"
   height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
@@ -180,7 +180,7 @@
     </div>
   </div>
   <div class="divider"></div>
-  <div data-testid="partners" class="w-layout-blockcontainer brands w-container"></div>
+  <div class="w-layout-blockcontainer brands w-container"></div>
   </main>
   <section data-testid="cookie-notice" class="cookie-notice" data-cookie-consent aria-label="Использование cookie" hidden>
     <p>Мы используем <a role="link" aria-disabled="true">cookie и похожие технологии</a> для работы сайта и анализа посещаемости.</p>
