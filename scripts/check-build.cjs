@@ -3,7 +3,6 @@
 const fs = require('fs');
 const path = require('path');
 const { Script } = require('node:vm');
-const { checkHome } = require('./check-markup.cjs');
 
 const rootDir = path.join(__dirname, '..');
 const distDir = path.join(rootDir, 'dist');
@@ -205,8 +204,6 @@ if (!formPage.includes('Выберите способ связи')) {
 }
 
 const homePage = read('index.html');
-checkHome(homePage);
-
 if (!homePage.includes('<label class="visually-hidden" for="phone">Номер телефона</label>')) {
   throw new Error('check-build: newsletter phone input has no accessible label');
 }

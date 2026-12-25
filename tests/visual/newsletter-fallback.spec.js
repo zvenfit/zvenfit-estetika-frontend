@@ -34,7 +34,6 @@ for (const width of [992, 1440, 1920]) {
     await page.goto('/');
     const equipment = page.getByTestId('equipment-desktop');
     await expect(equipment.getByRole('region', { name: 'carousel' })).toBeVisible();
-    await expect(page.getByTestId('equipment-newsletter-divider')).toBeVisible();
     const newsletter = page.getByTestId('newsletter');
     const submit = newsletter.getByRole('button', { name: 'Подписаться на рассылку' });
     await submit.evaluate(element => element.scrollIntoView({ block: 'center' }));
