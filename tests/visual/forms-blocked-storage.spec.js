@@ -54,7 +54,7 @@ async function submitForm(page, kind) {
 }
 
 for (const allowCookie of [false, true]) {
-  test(`home to booking keeps attribution via ${allowCookie ? 'cookie' : 'URL'}`, async ({ page, baseURL }) => {
+  test(`home to booking omits attribution without consent (cookies allowed: ${allowCookie})`, async ({ page, baseURL }) => {
     const submissions = await prepareBlockedStorage(page, baseURL, allowCookie);
     const tags = {
       utm_source: 'test', utm_medium: 'cpc', utm_campaign: 'лето + осень',
@@ -66,14 +66,15 @@ for (const allowCookie of [false, true]) {
       .map(link => link.href));
     expect(urls.length).toBeGreaterThan(0);
     for (const href of urls) {
-      expect(Object.fromEntries(new URL(href).searchParams)).toEqual(allowCookie ? {} : tags);
+      expect(Object.fromEntries(new URL(href).searchParams)).toEqual({});
     }
 
     await page.getByTestId('home-hero').getByRole('link', { name: 'Записаться на консультацию' }).click();
     await page.waitForURL(url => url.pathname === '/form/');
     await submitForm(page, 'lead');
     expect(submissions).toHaveLength(1);
-    expect(submissions[0]).toMatchObject({ form_type: 'lead', utm: tags });
+    expect(submissions[0].form_type).toBe('lead');
+    expect(submissions[0]).not.toHaveProperty('utm');
   });
 }
 
@@ -82,7 +83,7 @@ for (const [kind, path] of [
   ['newsletter', '/'],
 ]) {
   for (const tagged of [false, true]) {
-    const scenario = tagged ? 'with URL attribution' : 'without tags';
+    const scenario = tagged ? 'with URL tags but no consent' : 'without tags';
     test(`${kind} submits once ${scenario} when browser storage is blocked`, async ({ page, baseURL }) => {
       const submissions = await prepareBlockedStorage(page, baseURL);
       const url = tagged ? path + '?utm_source=test&utm_campaign=storage&gclid=click' : path;
@@ -90,8 +91,7 @@ for (const [kind, path] of [
       await submitForm(page, kind);
       expect(submissions).toHaveLength(1);
       expect(submissions[0].form_type).toBe(kind);
-      const expected = tagged ? { utm_source: 'test', utm_campaign: 'storage', gclid: 'click' } : undefined;
-      expect(submissions[0].utm).toEqual(expected);
+      expect(submissions[0]).not.toHaveProperty('utm');
     });
   }
 }

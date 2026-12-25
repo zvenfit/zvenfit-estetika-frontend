@@ -1,17 +1,19 @@
 'use strict';
 
 const fs = require('fs');
+const { createHash } = require('node:crypto');
 const path = require('path');
 const CleanCSS = require('clean-css');
+const { validCounterId } = require('./consent-config.cjs');
+const { checkAnalytics, trackerPattern, assetVersionPattern } = require('./check-analytics.cjs');
 
 const rootDir = path.join(__dirname, '..');
 const publicDir = path.join(rootDir, 'public');
-const distDir = path.join(rootDir, 'dist');
+const productionDistDir = path.join(rootDir, 'dist');
+const consentTestDistDir = path.join(rootDir, 'node_modules/.cache/zvenfit-consent');
 const structuredDataConfigPath = path.join(__dirname, 'structured-data.config.json');
-const analyticsMarker = '<!-- ZvenFit Estetika: analytics -->';
-const analyticsSnippetPath = path.join(__dirname, 'snippets', 'analytics-head.html');
-const utmMarker = '<!-- ZvenFit Estetika: UTM attribution -->';
-const utmSnippetPath = path.join(__dirname, 'snippets', 'utm-head.html');
+const consentConfigPath = path.join(__dirname, 'cookie-consent.config.json');
+const consentRoutes = new Set(['/', '/form/']);
 const openGraphMarker = '<!-- ZvenFit Estetika: open-graph -->';
 const structuredDataMarker = '<!-- ZvenFit Estetika: structured-data -->';
 const SITE_CSS_SOURCE = 'zvenfit-kosmetologiya.webflow.css';
@@ -25,6 +27,7 @@ const CDN_VENDOR_JS = [
   'webflow.js',
 ];
 const CACHE_BUST_SCRIPTS = [
+  'cookie-consent.js',
   'analytics.js',
   'utm-attribution.js',
   'lead-config.js',
@@ -39,7 +42,6 @@ const CACHE_BUST_SCRIPTS = [
   'back-button.js',
   'social-links.js',
   'ui-polish.js',
-  'cookie-notice.js',
 ];
 
 function loadEnvFile(filename) {
@@ -136,18 +138,17 @@ function stripOfficeMetadata(html) {
     .replace(/\s*<style type="text\/css">[\s\S]*?<\/style>\n?/i, '\n');
 }
 
-function minifySiteCss() {
-  const sourcePath = path.join(publicDir, 'css', SITE_CSS_SOURCE);
+function minifySiteCss(distDir) {
   const distMinPath = path.join(distDir, 'css', SITE_CSS_MIN);
   const legalDistMinPath = path.join(distDir, 'css', LEGAL_CSS_MIN);
   const distSourcePath = path.join(distDir, 'css', SITE_CSS_SOURCE);
 
-  if (!fs.existsSync(sourcePath)) {
+  if (!fs.existsSync(distSourcePath)) {
     console.warn(`build-static: missing public/css/${SITE_CSS_SOURCE}`);
     return;
   }
 
-  const source = fs.readFileSync(sourcePath, 'utf8');
+  const source = fs.readFileSync(distSourcePath, 'utf8');
   const legalMarkerIndex = source.indexOf(LEGAL_CSS_MARKER);
   const siteSource = legalMarkerIndex === -1 ? source : source.slice(0, legalMarkerIndex);
   const legalSource = legalMarkerIndex === -1 ? '' : source.slice(legalMarkerIndex);
@@ -171,9 +172,7 @@ function minifySiteCss() {
     );
   }
 
-  if (fs.existsSync(distSourcePath)) {
-    fs.unlinkSync(distSourcePath);
-  }
+  fs.unlinkSync(distSourcePath);
 
   console.log(
     `build-static: css/${SITE_CSS_SOURCE} -> css/${SITE_CSS_MIN} (${siteSource.length} -> ${result.styles.length} bytes)`,
@@ -213,7 +212,7 @@ function bustAssetUrls(html, assetVersion, assetsCdnBase) {
   return nextHtml;
 }
 
-function pruneDistStaticAssets() {
+function pruneDistStaticAssets(distDir) {
   for (const folder of ['images', 'fonts']) {
     const folderPath = path.join(distDir, folder);
     if (fs.existsSync(folderPath)) {
@@ -256,36 +255,116 @@ function walkFiles(dir, files = []) {
   return files;
 }
 
-// Match within a single element so adjacent Webflow scripts and metadata survive.
-function stripGoogleTagManager(html) {
-  return html
-    .replace(/\s*<script\b[^>]*>(?:(?!<\/script>)[\s\S])*?googletagmanager\.com\/gtm\.js(?:(?!<\/script>)[\s\S])*?<\/script>/gi, '\n')
-    .replace(/\s*<noscript>(?:(?!<\/noscript>)[\s\S])*?googletagmanager\.com\/ns\.html(?:(?!<\/noscript>)[\s\S])*?<\/noscript>/gi, '\n')
-    .replace(/\s*<!--\s*(?:End )?Google Tag Manager(?: \(noscript\))?\s*-->/gi, '\n');
+function versionAssets(distDir, ...settings) {
+  const hash = createHash('sha256').update(JSON.stringify(settings));
+  for (const file of walkFiles(distDir).filter(file => /\.(js|css)$/.test(file)).sort()) {
+    hash.update(path.relative(distDir, file)).update('\0').update(fs.readFileSync(file)).update('\0');
+  }
+  return 'asset-' + hash.digest('hex').slice(0, 24);
 }
 
-function injectHeadSnippets(html, assetVersion, metrikaId) {
-  if (!html.includes('</head>')) {
-    return html;
+function consentProfile(testTarget) {
+  let profile;
+  let counterId = process.env.YANDEX_METRIKA_ID || '';
+  if (testTarget) {
+    if (!['metrika', 'lead-api'].includes(testTarget)) {
+      throw new Error('cookie consent: invalid ZVENFIT_CONSENT_TEST_PROFILE');
+    }
+    counterId = '123456';
+    profile = {
+      version: 'dev-47-test-v1',
+      ttlDays: 180,
+      metrikaEnabled: true,
+      utmTarget: testTarget,
+      attributionTtlDays: 7,
+      campaigns: [
+        { utm_source: 'test', utm_medium: 'cpc', utm_campaign: 'consent-test' },
+        { utm_source: 'test', utm_medium: 'email', utm_campaign: 'newsletter', utm_content: 'link' },
+      ],
+      goals: {
+        form_submitted: { lead: 'lead_submitted', newsletter: 'newsletter_subscribed' },
+        lead_form_click: 'lead_form_click',
+        contact_click: 'contact_click',
+        map_open: 'map_open',
+        engagement_30s: 'engagement_30s',
+        scroll_depth: 'scroll_depth',
+      },
+      metrikaStorageKeys: ['_ym_uid', '_ym_d', '_ym_retryReqs'],
+      metrikaCookies: ['_ym_uid', '_ym_d', '_ym_isad', '_ym_visorc'].map(name => ({ name, path: '/' })),
+    };
+  } else {
+    profile = JSON.parse(fs.readFileSync(consentConfigPath, 'utf8'));
   }
 
-  let nextHtml = html;
-
-  if (metrikaId && !nextHtml.includes(analyticsMarker)) {
-    const analyticsSnippet = fs
-      .readFileSync(analyticsSnippetPath, 'utf8')
-      .replaceAll('__YANDEX_METRIKA_ID__', metrikaId);
-    nextHtml = nextHtml.replace('</head>', `${analyticsMarker}\n${analyticsSnippet}\n</head>`);
+  function valid(condition, field) {
+    if (!condition) {
+      throw new Error(`cookie consent: invalid ${field}`);
+    }
   }
+  const {
+    metrikaEnabled, utmTarget, version, ttlDays, attributionTtlDays, campaigns, goals, metrikaStorageKeys, metrikaCookies,
+  } = profile;
+  const enabled = metrikaEnabled || utmTarget !== 'off';
+  valid(typeof metrikaEnabled === 'boolean', 'metrikaEnabled');
+  valid(['off', 'metrika', 'lead-api'].includes(utmTarget), 'utmTarget');
+  valid(utmTarget !== 'metrika' || metrikaEnabled, 'utmTarget');
+  valid(!metrikaEnabled || validCounterId(counterId), 'YANDEX_METRIKA_ID');
+  valid(enabled ? typeof version === 'string' && version.trim() !== '' : version == null, 'version');
+  const validTtl = days => Number.isSafeInteger(days) && days > 0 && Number.isSafeInteger(days * 86400000);
+  valid((!enabled && ttlDays == null) || validTtl(ttlDays), 'ttlDays');
+  valid((utmTarget !== 'lead-api' && attributionTtlDays == null) || validTtl(attributionTtlDays), 'attributionTtlDays');
 
-  if (!nextHtml.includes(utmMarker)) {
-    const utmSnippet = fs
-      .readFileSync(utmSnippetPath, 'utf8')
-      .replaceAll('__ASSET_VERSION__', assetVersion);
-    nextHtml = nextHtml.replace('</head>', `${utmMarker}\n${utmSnippet}\n</head>`);
-  }
+  const required = ['utm_source', 'utm_medium', 'utm_campaign'];
+  const optional = ['utm_content', 'utm_term'];
+  valid(Array.isArray(campaigns) && campaigns.every(campaign => (
+    campaign && required.every(key => Object.hasOwn(campaign, key)) &&
+    Object.entries(campaign).every(([key, value]) => (
+      (required.includes(key) || optional.includes(key)) && typeof value === 'string' &&
+      value.trim() === value && value !== '' && (utmTarget !== 'lead-api' || value.length <= 128)
+    ))
+  )) && (utmTarget === 'off' || campaigns.length > 0), 'campaigns');
+  const goalName = value => typeof value === 'string' && value !== '' && value.trim() === value;
+  valid(goals && Object.getPrototypeOf(goals) === Object.prototype && Object.entries(goals).every(([event, goal]) => {
+    if (event === 'form_submitted') {
+      return goal && Object.keys(goal).length === 2 && goalName(goal.lead) && goalName(goal.newsletter);
+    }
+    return ['form_submit_attempt', 'lead_form_click', 'contact_click', 'map_open', 'app_download_click',
+      'schedule_loaded', 'schedule_event_open', 'engagement_30s', 'scroll_depth'].includes(event) && goalName(goal);
+  }), 'goals');
+  valid(Array.isArray(metrikaStorageKeys) && metrikaStorageKeys.every(key =>
+    typeof key === 'string' && /^_ym[_a-z0-9]+$/i.test(key)), 'metrikaStorageKeys');
+  valid(Array.isArray(metrikaCookies) && metrikaCookies.every(cookie =>
+    cookie && typeof cookie.name === 'string' && /^_ym[_a-z0-9]+$/i.test(cookie.name) &&
+    typeof cookie.path === 'string' && /^\/[a-z0-9/_-]*$/i.test(cookie.path) &&
+    (cookie.domain === undefined || cookie.domain === 'estetika.zvenfit.ru')), 'metrikaCookies');
+  return {
+    version: version ?? null,
+    ttlDays: ttlDays ?? null,
+    metrikaEnabled,
+    utmTarget,
+    attributionTtlDays: attributionTtlDays ?? null,
+    campaigns,
+    goals,
+    metrikaStorageKeys,
+    metrikaCookies: metrikaCookies.map(({ name, path, domain }) => domain ? { name, path, domain } : { name, path }),
+    counterId: metrikaEnabled ? Number(counterId) : null,
+  };
+}
 
-  return nextHtml;
+function consentPurpose(profile, metrika, attribution) {
+  return [profile.metrikaEnabled && metrika, profile.utmTarget !== 'off' && attribution].filter(Boolean).join(' и ');
+}
+
+function injectConsent(html, profile, assetVersion = '1') {
+  const json = JSON.stringify(profile).replaceAll('<', '\\u003c');
+  const loaders = ['cookie-consent.js', 'utm-attribution.js', 'analytics.js']
+    .map(file => `<script${file === 'cookie-consent.js' ? '' : ' type="module"'} src="/js/${file}?v=${assetVersion}" defer></script>`);
+  const scope = consentPurpose(profile, 'статистики посещений', 'определения источников перехода');
+  return html.replace('__COOKIE_CONSENT_SCOPE__', scope).replace('</head>', () => [
+    `<script id="zvenfit-cookie-profile" type="application/json">${json}</script>`,
+    ...loaders,
+    '</head>',
+  ].join('\n'));
 }
 
 function injectOpenGraphHead(html, pagePath, config, pageMeta) {
@@ -364,6 +443,18 @@ function applyPageMeta(html, pageMeta) {
 }
 
 function runBuild() {
+  return build(null);
+}
+
+function runConsentTestBuild() {
+  const testTarget = process.env.ZVENFIT_CONSENT_TEST_PROFILE;
+  if (!testTarget) {
+    throw new Error('cookie consent: missing ZVENFIT_CONSENT_TEST_PROFILE');
+  }
+  return build(testTarget);
+}
+
+function build(testTarget) {
   if (!fs.existsSync(publicDir)) {
     console.error('build-static: missing directory public/');
     process.exit(1);
@@ -374,10 +465,46 @@ function runBuild() {
     loadEnvFile('.env.development');
   }
 
+  if (!testTarget && process.env.ZVENFIT_CONSENT_TEST_PROFILE) {
+    throw new Error('cookie consent: ZVENFIT_CONSENT_TEST_PROFILE requires the isolated test build');
+  }
+  const targetDir = testTarget ? consentTestDistDir : productionDistDir;
+  fs.mkdirSync(path.dirname(targetDir), { recursive: true });
+  const staging = fs.mkdtempSync(path.join(path.dirname(targetDir), '.zvenfit-build-'));
+  const distDir = path.join(staging, 'next');
+  const previous = path.join(staging, 'previous');
+  try {
+    buildSite(distDir, testTarget, nodeEnv);
+    if (fs.existsSync(targetDir)) {
+      fs.renameSync(targetDir, previous);
+    }
+    try {
+      fs.renameSync(distDir, targetDir);
+    } catch (error) {
+      if (fs.existsSync(previous)) {
+        fs.renameSync(previous, targetDir);
+      }
+      throw error;
+    }
+    fs.rmSync(previous, { recursive: true, force: true });
+  } finally {
+    // A failed rollback must leave the last intact artifact recoverable.
+    if (!fs.existsSync(previous)) {
+      fs.rmSync(staging, { recursive: true, force: true });
+    }
+  }
+  console.log(`build-static: copied public/ -> ${path.relative(rootDir, targetDir)}/ (site assets only)`);
+}
+
+function buildSite(distDir, testTarget, nodeEnv) {
   const isDev = nodeEnv === 'development';
-  const leadApiUrl = process.env.LEAD_API_URL || (isDev ? 'http://localhost:3000' : '');
-  const assetVersion = process.env.ASSET_VERSION || '1';
-  const metrikaId = process.env.YANDEX_METRIKA_ID || '';
+  const leadApiUrl = testTarget ? 'https://example.invalid/lead' :
+    process.env.LEAD_API_URL || (isDev ? 'http://localhost:3000' : '');
+  const versionSalt = process.env.ASSET_VERSION || '1';
+  if (!assetVersionPattern.test(versionSalt)) {
+    throw new Error('build-static: invalid ASSET_VERSION');
+  }
+  const profile = consentProfile(testTarget);
   const config = JSON.parse(fs.readFileSync(structuredDataConfigPath, 'utf8'));
   const assetsCdnBase = getAssetsCdnBase(config);
 
@@ -385,10 +512,10 @@ function runBuild() {
     console.warn('build-static: assetsCdnBase is empty in structured-data.config.json');
   }
 
-  fs.rmSync(distDir, { recursive: true, force: true });
   fs.cpSync(publicDir, distDir, { recursive: true });
-  minifySiteCss();
-  pruneDistStaticAssets();
+  minifySiteCss(distDir);
+  pruneDistStaticAssets(distDir);
+  const assetVersion = versionAssets(distDir, versionSalt, leadApiUrl, assetsCdnBase);
 
   let headSnippetsInjected = 0;
   let openGraphInjected = 0;
@@ -398,12 +525,16 @@ function runBuild() {
   for (const htmlPath of walkHtmlFiles(distDir)) {
     const pagePath = getPagePath(htmlPath, distDir);
     pagePaths.push(pagePath);
+    const source = fs.readFileSync(htmlPath, 'utf8');
+    if (trackerPattern.test(source)) {
+      throw new Error(`build-static: tracker reference in ${pagePath}`);
+    }
 
     // Legal documents are standalone converted HTML files. Version their CSS,
     // but do not inject landing-page analytics, OG or JSON-LD.
     if (LEGAL_PAGE_PATHS.has(pagePath)) {
       const html = bustAssetUrls(
-        stripOfficeMetadata(fs.readFileSync(htmlPath, 'utf8')),
+        stripOfficeMetadata(source),
         assetVersion,
         assetsCdnBase,
       );
@@ -412,35 +543,21 @@ function runBuild() {
     }
 
     const pageMeta = config.pages?.[pagePath] || {};
-    let html = fs.readFileSync(htmlPath, 'utf8');
+    let html = source;
     const isNotFoundPage = pagePath === '/404.html';
 
     html = normalizeRootRelativePaths(html);
     html = stripWebflowGenerator(html);
     html = applyPageMeta(html, pageMeta);
-    if (nodeEnv !== 'production') {
-      html = stripGoogleTagManager(html);
-    }
-    const beforeSnippets = html;
-    const withHeadSnippets = isNotFoundPage
-      ? html
-      : injectHeadSnippets(html, assetVersion, metrikaId);
-    const withOpenGraph = isNotFoundPage
-      ? withHeadSnippets
-      : injectOpenGraphHead(withHeadSnippets, pagePath, config, pageMeta);
-    const withStructuredData = injectStructuredData(withOpenGraph, pagePath, config);
-    const engagement = pagePath === '/' ? ' data-analytics-timer="true" data-analytics-scroll="true"' : '';
-    const withAnalyticsEvents = isNotFoundPage ? withStructuredData : withStructuredData.replace(
-      '</head>',
-      `<script src="/js/analytics.js"${engagement} defer></script>\n</head>`,
-    );
-    html = bustAssetUrls(withAnalyticsEvents, assetVersion, assetsCdnBase);
-
-    if (withHeadSnippets !== beforeSnippets) {
-      headSnippetsInjected += 1;
-    }
-    if (withOpenGraph !== withHeadSnippets) {
+    const withOpenGraph = isNotFoundPage ? html : injectOpenGraphHead(html, pagePath, config, pageMeta);
+    if (withOpenGraph !== html) {
       openGraphInjected += 1;
+    }
+    const withStructuredData = injectStructuredData(withOpenGraph, pagePath, config);
+    html = bustAssetUrls(withStructuredData, assetVersion, assetsCdnBase);
+    if (consentRoutes.has(pagePath)) {
+      html = injectConsent(html, profile, assetVersion);
+      headSnippetsInjected += 1;
     }
     if (withStructuredData !== withOpenGraph) {
       structuredDataInjected += 1;
@@ -448,6 +565,9 @@ function runBuild() {
 
     fs.writeFileSync(htmlPath, html, 'utf8');
   }
+
+  const analyticsPath = path.join(distDir, 'js', 'analytics.js');
+  fs.writeFileSync(analyticsPath, bustAssetUrls(fs.readFileSync(analyticsPath, 'utf8'), assetVersion, assetsCdnBase));
 
   const leadConfigPath = path.join(distDir, 'js', 'lead-config.js');
   if (fs.existsSync(leadConfigPath)) {
@@ -458,8 +578,10 @@ function runBuild() {
     );
   }
 
+  checkAnalytics(distDir, profile, assetVersion, testTarget);
+
   if (headSnippetsInjected > 0) {
-    console.log(`build-static: injected analytics + UTM into ${headSnippetsInjected} HTML file(s)`);
+    console.log(`build-static: injected consent runtime into ${headSnippetsInjected} HTML file(s)`);
   }
   if (openGraphInjected > 0) {
     console.log(`build-static: injected Open Graph into ${openGraphInjected} HTML file(s)`);
@@ -468,10 +590,7 @@ function runBuild() {
     console.log(`build-static: injected structured data into ${structuredDataInjected} HTML file(s)`);
   }
 
-  if (!metrikaId) {
-    console.warn('build-static: YANDEX_METRIKA_ID is empty — Metrika not injected');
-  }
-  console.log(`build-static: GTM=${nodeEnv === 'production' ? 'preserved from HTML' : 'disabled'} (NODE_ENV=${nodeEnv})`);
+  console.log(`build-static: cookie consent ${profile.version ? 'enabled' : 'disabled'} (NODE_ENV=${nodeEnv})`);
 
   if (!leadApiUrl) {
     console.warn('build-static: LEAD_API_URL is empty — forms will fail until it is set');
@@ -484,10 +603,11 @@ function runBuild() {
     console.log(`build-static: assets CDN (source HTML): ${assetsCdnBase}`);
   }
   console.log(`build-static: pages=${pagePaths.join(', ')}`);
-  console.log('build-static: copied public/ -> dist/ (site assets only in dist/)');
 }
 
-module.exports = { runBuild };
+module.exports = {
+  runBuild, runConsentTestBuild, trackerPattern, assetVersionPattern, consentTestDistDir, consentProfile, injectConsent,
+};
 
 if (require.main === module) {
   runBuild();
