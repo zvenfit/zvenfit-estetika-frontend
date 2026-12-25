@@ -1,6 +1,8 @@
 'use strict';
 
 const { isIPv4 } = require('node:net');
+const { validCounterId } = require('./consent-config.cjs');
+const consentConfig = require('./cookie-consent.config.json');
 
 const PRODUCTION = Object.freeze({
   siteUrl: 'https://estetika.zvenfit.ru',
@@ -22,7 +24,6 @@ const REQUIRED = [
   'MONIUM_API_KEY',
   'YC_LEAD_SERVICE_ACCOUNT_ID',
   'YDB_DATABASE_ID',
-  'YANDEX_METRIKA_ID',
   'SITE_URL',
   'S3_BUCKET',
   'FUNCTION_NAME',
@@ -30,7 +31,7 @@ const REQUIRED = [
   'ALLOWED_ORIGINS',
 ];
 
-function validate(environment) {
+function validate(environment, { metrikaEnabled } = consentConfig) {
   const missing = REQUIRED.filter(name => !String(environment[name] || '').trim());
   const invalid = [];
   const exactValues = {
@@ -91,11 +92,12 @@ function validate(environment) {
   ) {
     invalid.push('TELEGRAM_CHAT_ID');
   }
-  if (
-    !missing.includes('YANDEX_METRIKA_ID') &&
-    !/^\d+$/.test(environment.YANDEX_METRIKA_ID.trim())
-  ) {
-    invalid.push('YANDEX_METRIKA_ID');
+  if (metrikaEnabled) {
+    if (!environment.YANDEX_METRIKA_ID) {
+      missing.push('YANDEX_METRIKA_ID');
+    } else if (!validCounterId(environment.YANDEX_METRIKA_ID)) {
+      invalid.push('YANDEX_METRIKA_ID');
+    }
   }
   if (
     !missing.includes('TELEGRAM_API_FALLBACK_IPV4S') &&

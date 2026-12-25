@@ -2,13 +2,6 @@
 <html lang="ru" data-wf-page="6a191d66ac9a21b7c59331c1" data-wf-site="69f999b170f8e75af1f86131">
 <head>
   <meta charset="utf-8">
-  <!-- Google Tag Manager -->
-  <script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
-  new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
-  j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
-  'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
-  })(window,document,'script','dataLayer','GTM-KQT53D6V');</script>
-  <!-- End Google Tag Manager -->
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>Запись на консультацию — Звенфит Эстетика</title>
   <meta content="width=device-width, initial-scale=1" name="viewport">
@@ -96,28 +89,24 @@
   }
 }
 @media (min-width: 768px) and (max-width: 991px) and (max-height: 500px) {
-  body:has(.cookie-notice:not([hidden])) .select-options {
+  body:has(.cookie-consent:not([hidden])) .select-options {
     grid-template-columns: 1fr 1fr;
   }
 }
 @media (max-width: 479px) and (max-height: 700px) {
-  body:has(.cookie-notice:not([hidden])) .form-wrap-block { padding-top: 20px; }
-  body:has(.cookie-notice:not([hidden])) .form-block-2 { margin-top: 14px; }
+  body:has(.cookie-consent:not([hidden])) .form-wrap-block { padding-top: 20px; }
+  body:has(.cookie-consent:not([hidden])) .form-block-2 { margin-top: 14px; }
 }
 @media (max-width: 479px) and (max-height: 690px) {
-  body:has(.cookie-notice:not([hidden])) .form-wrap-block { padding-top: 12px; }
-  body:has(.cookie-notice:not([hidden])) .form-block-2 { margin-top: 10px; }
-  body:has(.cookie-notice:not([hidden])) .form-wrap-block .heading.center { font-size: 20px; letter-spacing: -.03em; }
-  body:has(.cookie-notice:not([hidden])) .form-2 { gap: 4px; line-height: 1.1; }
-  body:has(.cookie-notice:not([hidden])) .form-2 .text-field-2 { margin-bottom: 4px; height: 44px; }
+  body:has(.cookie-consent:not([hidden])) .form-wrap-block { padding-top: 12px; }
+  body:has(.cookie-consent:not([hidden])) .form-block-2 { margin-top: 10px; }
+  body:has(.cookie-consent:not([hidden])) .form-wrap-block .heading.center { font-size: 20px; letter-spacing: -.03em; }
+  body:has(.cookie-consent:not([hidden])) .form-2 { gap: 4px; line-height: 1.1; }
+  body:has(.cookie-consent:not([hidden])) .form-2 .text-field-2 { margin-bottom: 4px; height: 44px; }
 }
 </style>
 </head>
 <body class="body">
-  <!-- Google Tag Manager (noscript) -->
-  <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KQT53D6V"
-  height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
-  <!-- End Google Tag Manager (noscript) -->
   <header data-testid="site-header" class="site-header">
     <div class="w-layout-blockcontainer menu w-container">
       <section class="section">
@@ -182,6 +171,14 @@
   <div class="divider"></div>
   <div class="w-layout-blockcontainer brands w-container"></div>
   </main>
+  <section data-testid="cookie-consent" class="cookie-consent" id="cookie-consent" aria-label="Согласие на аналитику" tabindex="-1" hidden>
+    <p>Разрешите использовать <span role="link" aria-disabled="true">cookie и похожие технологии</span> для __COOKIE_CONSENT_SCOPE__?</p>
+    <p data-cookie-choice role="status"></p>
+    <div class="cookie-consent-actions">
+      <button type="button" data-cookie-decision="granted">Согласен</button>
+      <button type="button" data-cookie-decision="denied">Не согласен</button>
+    </div>
+  </section>
   <footer id="contact" class="w-layout-blockcontainer footer w-container">
     <div data-testid="footer-block" class="footer-block">
       <div class="footer-h-txt-wrap">

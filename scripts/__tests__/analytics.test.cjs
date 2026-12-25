@@ -5,40 +5,60 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
 
-const source = fs.readFileSync(path.join(__dirname, '../../public/js/analytics.js'), 'utf8');
-function mount(settings = {}, queue) {
-  const handlers = {};
+const source = fs.readFileSync(path.join(__dirname, '../../public/js/analytics.js'), 'utf8').replace(/^import .*;\n/, '');
+const runtimeGoals = Object.fromEntries([
+  'lead_form_click', 'contact_click', 'map_open', 'app_download_click', 'engagement_30s', 'scroll_depth',
+].map(name => [name, name]));
+runtimeGoals.form_submitted = { lead: 'lead_submitted', newsletter: 'newsletter_subscribed' };
+
+async function mount({ permitted = true, load = true, withController = true, goals = runtimeGoals } = {}) {
+  const handlers = new Map();
   const timers = [];
-  const navigations = [];
+  const commands = [];
+  const scripts = [];
+  let listener;
+  let grant;
+  const add = (type, fn) => {
+    if (!handlers.has(type)) handlers.set(type, new Set());
+    handlers.get(type).add(fn);
+  };
+  const remove = (type, fn) => handlers.get(type)?.delete(fn);
+  const profile = { counterId: 123456, utmTarget: 'off', goals };
   const document = {
-    currentScript: { dataset: settings },
-    readyState: 'loading',
     documentElement: { scrollHeight: 2000 },
     body: { scrollHeight: 2000 },
-    addEventListener(type, fn) {
-      (handlers[type] ||= []).push(fn);
-    },
+    createElement: () => ({}),
+    head: { append: script => scripts.push(script) },
+    addEventListener: add,
+    removeEventListener: remove,
   };
+  const origin = 'https://estetika.zvenfit.ru';
   const window = {
-    location: {
-      href: 'https://zvenfit.ru/services/',
-      origin: 'https://zvenfit.ru',
-      assign: href => navigations.push(href),
-    },
-    dataLayer: queue,
+    location: { href: origin + '/?phone=secret#secret', origin, pathname: '/' },
     scrollY: 0,
     innerHeight: 800,
-    addEventListener(type, fn) {
-      (handlers[type] ||= []).push(fn);
-    },
-    removeEventListener(type, fn) {
-      handlers[type] = handlers[type].filter(item => item !== fn);
-    },
+    addEventListener: add,
+    removeEventListener: remove,
   };
+  const setGrant = next => {
+    grant = next;
+    listener?.(grant ? 'granted' : 'denied', grant);
+  };
+  if (withController) {
+    window.__ZVENFIT_COOKIE_CONSENT = {
+      getGrant: () => grant,
+      cleanInactive() {},
+      subscribe(fn) { listener = fn; },
+    };
+  }
   const context = vm.createContext({
     window,
     document,
     URL,
+    URLSearchParams,
+    consent: window.__ZVENFIT_COOKIE_CONSENT,
+    profile,
+    readCampaign: () => null,
     setTimeout(fn, ms) {
       const timer = { fn, ms, active: true };
       timers.push(timer);
@@ -48,26 +68,31 @@ function mount(settings = {}, queue) {
       if (timer) timer.active = false;
     },
   });
-  vm.runInContext(source, context);
-  const emit = (type, event = {}) => [...(handlers[type] || [])].forEach(fn => fn({ type, ...event }));
-  emit('DOMContentLoaded');
-  return {
-    window,
-    document,
-    timers,
-    navigations,
+  function again() {
+    vm.runInContext(`{${source}}`, context);
+  }
+  again();
+  if (permitted) setGrant(Object.freeze({ decidedAt: 1 }));
+  async function loadSdk() {
+    window.ym = (...command) => commands.push(JSON.parse(JSON.stringify(command)));
+    scripts[0].onload?.();
+    await Promise.resolve();
+  }
+  if (load && scripts.length) await loadSdk();
+
+  const emit = (type, event = {}) => [...(handlers.get(type) || [])].forEach(fn => fn({ type, ...event }));
+  const app = {
+    window, timers, commands, scripts, setGrant, loadSdk, emit, again, handlers,
     runTimers(ms) {
-      for (const timer of [...timers])
+      for (const timer of [...timers]) {
         if (timer.ms === ms && timer.active) {
           timer.active = false;
           timer.fn();
         }
+      }
     },
-    emit,
-    handlers,
-    again: () => vm.runInContext(source, context),
     track: window.__ZVENFIT_ANALYTICS.track,
-    events: () => JSON.parse(JSON.stringify(window.dataLayer || [])),
+    events: () => commands.filter(([, name]) => name === 'reachGoal').map(([, , goal, params]) => ({ event: goal, ...params })),
     activate(href, options = {}) {
       const link = {
         getAttribute: name => (name === 'href' ? href : options.target || null),
@@ -84,42 +109,46 @@ function mount(settings = {}, queue) {
         shiftKey: options.shiftKey,
         defaultPrevented: options.cancelled || false,
         target: { closest: () => link },
-        preventDefault() {
-          prevented = true;
-        },
-        stopPropagation() {
-          throw new Error('analytics must not stop propagation');
-        },
+        preventDefault() { prevented = true; },
+        stopPropagation() { throw new Error('analytics must not stop propagation'); },
       });
       return prevented;
     },
   };
+  return app;
 }
 
-test('only the documented event schema is forwarded; user data and unknown events are rejected', () => {
-  const app = mount();
+test('E07 sends only approved goals and documented parameter values', async () => {
+  const app = await mount();
   assert.equal(app.track('form_submitted', { form_type: 'lead', phone: 'secret', url: 'secret' }), true);
+  assert.equal(app.track('form_submitted', { form_type: 'newsletter' }), true);
   assert.equal(app.track('unknown', { form_type: 'lead' }), false);
   assert.equal(app.track('__proto__'), false);
-  assert.equal(
-    app.track(Object.assign(new String('form_submitted'), { phone: 'secret' }), { form_type: 'lead' }),
-    false,
-  );
+  assert.equal(app.track(new String('form_submitted'), { form_type: 'lead' }), false);
   assert.equal(app.track('contact_click', { contact_method: 'secret' }), false);
   assert.equal(app.track('form_submitted', null), false);
-  assert.deepEqual(app.events(), [{ event: 'form_submitted', form_type: 'lead' }]);
+  assert.equal(app.track('form_submit_attempt', { form_type: 'lead' }), false);
+  assert.deepEqual(app.events(), [
+    { event: 'lead_submitted', form_type: 'lead' },
+    { event: 'newsletter_subscribed', form_type: 'newsletter' },
+  ]);
 });
 
-test('preserves the GTM queue and isolates tag exceptions', () => {
-  const queue = [{ event: 'gtm.js' }];
-  const app = mount({}, queue);
-  app.track('engagement_30s');
-  assert.equal(app.window.dataLayer, queue);
-  queue.push = () => {
-    throw new Error('tag failed');
-  };
+test('E07 sends the same enumerated property value that it validated', async () => {
+  const app = await mount();
+  let reads = 0;
+  const params = { get contact_method() { return ++reads === 1 ? 'phone' : 'synthetic-unapproved'; } };
+  assert.equal(app.track('contact_click', params), true);
+  assert.equal(reads, 1);
+  assert.deepEqual(app.events(), [{ event: 'contact_click', contact_method: 'phone' }]);
+});
+
+test('E01 a missing controller fails closed and preserves native navigation', async () => {
+  const app = await mount({ withController: false });
+  assert.equal(app.activate('/form/'), false);
   assert.equal(app.track('engagement_30s'), false);
-  assert.equal(queue.length, 2);
+  assert.equal(app.scripts.length, 0);
+  assert.deepEqual(app.commands, []);
 });
 
 for (const [href, event, params] of [
@@ -142,15 +171,15 @@ for (const [href, event, params] of [
     { app_platform: 'android_apk' },
   ],
 ]) {
-  test('link intent: ' + href.split('?')[0], () => {
-    const app = mount();
+  test('link intent: ' + href.split('?')[0], async () => {
+    const app = await mount();
     app.activate(href);
     assert.deepEqual(app.events(), [{ event, ...params }]);
   });
 }
 
-test('unrelated, lookalike, placeholder, disabled, ignored and cancelled links are not goals', () => {
-  const app = mount();
+test('unrelated, lookalike, placeholder, disabled, ignored and cancelled links are not goals', async () => {
+  const app = await mount();
   for (const href of [
     '#',
     '#contact',
@@ -170,8 +199,8 @@ test('unrelated, lookalike, placeholder, disabled, ignored and cancelled links a
   assert.deepEqual(app.events(), []);
 });
 
-test('keyboard click and middle click each count once; right click does not count', () => {
-  const app = mount();
+test('keyboard click and middle click each count once; right click does not count', async () => {
+  const app = await mount();
   app.activate('tel:1');
   app.activate('tel:1', { button: 1 });
   app.activate('tel:1', { type: 'auxclick', button: 1 });
@@ -179,89 +208,86 @@ test('keyboard click and middle click each count once; right click does not coun
   assert.equal(app.events().length, 2);
 });
 
-test('repeated initialization does not duplicate listeners or timers', () => {
-  const app = mount({ analyticsTimer: 'true' });
+
+test('E03 one SDK, restricted init, one manual hit, and no pre-ready event replay', async () => {
+  const app = await mount({ permitted: false, load: false });
+  assert.equal(app.track('engagement_30s'), false);
+  assert.equal(app.timers.length, 0);
+  const first = Object.freeze({ decidedAt: 1 });
+  app.setGrant(first);
   app.again();
-  app.activate('tel:1');
-  assert.equal(app.events().length, 1);
-  assert.equal(app.timers.length, 1);
-  assert.equal(app.timers[0].ms, 30000);
-  app.timers[0].fn();
-  assert.equal(app.events()[1].event, 'engagement_30s');
+  assert.equal(app.scripts.length, 1);
+  assert.equal(app.scripts[0].src, 'https://mc.yandex.ru/metrika/tag.js');
+  assert.equal(app.scripts[0].referrerPolicy, 'no-referrer');
+  assert.equal(app.track('engagement_30s'), false);
+  await app.loadSdk();
+  assert.deepEqual(app.commands, [
+    [123456, 'init', {
+      defer: true, webvisor: false, clickmap: false, trackLinks: false,
+      accurateTrackBounce: false, trackHash: false, sendTitle: false,
+    }],
+    [123456, 'hit', '/', { referer: '' }],
+  ]);
+  app.runTimers(30000);
+  app.setGrant(null);
+  app.setGrant(first);
+  await Promise.resolve();
+  assert.equal(app.scripts.length, 1);
+  assert.equal(app.commands.filter(([, command]) => command === 'hit').length, 1);
+  assert.equal(app.events().filter(event => event.event === 'engagement_30s').length, 1);
 });
 
-test('50% is emitted once even when scroll precedes load or resize', () => {
-  const app = mount({ analyticsScroll: 'true' });
+test('E03 a fresh scroll crossing is required after consent', async () => {
+  const app = await mount({ permitted: false, load: false });
+  app.window.scrollY = 1000;
+  app.emit('scroll');
+  app.setGrant(Object.freeze({ decidedAt: 1 }));
+  await app.loadSdk();
+  app.window.scrollY = 1100;
   app.emit('scroll');
   assert.deepEqual(app.events(), []);
+  app.window.scrollY = 150;
+  app.emit('scroll');
   app.window.scrollY = 200;
   app.emit('scroll');
-  app.emit('load');
-  app.emit('resize');
+  app.window.scrollY = 300;
+  app.emit('scroll');
   assert.deepEqual(app.events(), [{ event: 'scroll_depth', scroll_percent: 50 }]);
 });
 
-test('engagement is opt-in per page', () => {
-  const app = mount();
-  assert.equal(app.timers.length, 0);
-  app.window.scrollY = 1000;
-  app.emit('scroll');
-  app.emit('load');
-  assert.deepEqual(app.events(), []);
+test('E04/E05 revocation disables immediately, rejects the stale load and tears down a live counter', async () => {
+  const app = await mount({ load: false });
+  app.setGrant(null);
+  await app.loadSdk();
+  assert.deepEqual(app.commands, []);
+  assert.equal(app.window.disableYaCounter123456, true);
+  assert.equal(app.handlers.get('scroll').size, 0);
+  app.setGrant(Object.freeze({ decidedAt: 2 }));
+  await Promise.resolve();
+  assert.equal(app.window.disableYaCounter123456, false);
+  assert.equal(app.activate('/form/'), false);
+  app.setGrant(null);
+  assert.equal(app.window.disableYaCounter123456, true);
+  assert.equal(app.track('engagement_30s'), false);
+  assert.deepEqual(app.commands.at(-1), [123456, 'destruct']);
 });
 
-test('same-tab navigation waits for GTM once, including a synchronous callback', () => {
-  const queue = [{ event: 'gtm.js' }];
-  const app = mount({}, queue);
-  queue.push = event => {
-    Array.prototype.push.call(queue, event);
-    event.eventCallback();
-    event.eventCallback();
-  };
-  assert.equal(app.activate('/forma-dlya-zayavki/?utm_source=test'), true);
-  assert.deepEqual(app.navigations, []);
-  app.runTimers(0);
-  app.runTimers(800);
-  app.runTimers(0);
-  assert.deepEqual(app.navigations, ['https://zvenfit.ru/forma-dlya-zayavki/?utm_source=test']);
-  assert.equal(queue[1].eventTimeout, 800);
+test('E08 replacement of a grant by another tab stops the old counter before reactivation', async () => {
+  const app = await mount();
+  app.setGrant(Object.freeze({ decidedAt: 2 }));
+  await Promise.resolve();
+  assert.deepEqual(app.commands.map(([, method]) => method), ['init', 'hit', 'destruct', 'init']);
+  assert.equal(app.timers.filter(timer => timer.active && timer.ms === 30000).length, 1);
 });
 
-test('blocked/loading GTM cannot hold a navigation beyond the fallback timeout', () => {
-  const app = mount({}, [{ event: 'gtm.js' }]);
-  assert.equal(app.activate('/form/'), true);
-  app.runTimers(800);
-  app.window.dataLayer[1].eventCallback();
-  app.runTimers(0);
-  assert.deepEqual(app.navigations, ['https://zvenfit.ru/form/']);
-});
-
-test('an analytics exception releases navigation immediately', () => {
-  const app = mount({}, [{ event: 'gtm.js' }]);
-  app.window.dataLayer.push = () => {
-    throw new Error('tag failed');
-  };
-  assert.equal(app.activate('/form/'), true);
-  app.runTimers(0);
-  assert.deepEqual(app.navigations, ['https://zvenfit.ru/form/']);
-});
-
-test('new tabs, modified clicks, downloads and no-GTM pages retain native navigation', () => {
-  const app = mount({}, [{ event: 'gtm.js' }]);
-  for (const options of [
-    { target: '_blank' },
-    { target: '_parent' },
-    { download: true },
-    { ctrlKey: true },
-    { metaKey: true },
-    { shiftKey: true },
-    { altKey: true },
-    { type: 'auxclick', button: 1 },
-  ]) {
-    assert.equal(app.activate('/form/', options), false);
-  }
-  assert.equal(app.timers.length, 0);
-  assert.equal(app.activate('tel:123'), false);
-  assert.equal(app.activate('mailto:test@example.invalid'), false);
-  assert.equal(mount().activate('/form/'), false);
+test('E05 a timed-out SDK does not activate or reload on renewed consent', async () => {
+  const app = await mount({ load: false });
+  app.runTimers(5000);
+  await app.loadSdk();
+  app.setGrant(null);
+  app.setGrant(Object.freeze({ decidedAt: 2 }));
+  await Promise.resolve();
+  assert.equal(app.scripts.length, 1);
+  assert.deepEqual(app.commands, []);
+  assert.equal(app.activate('/form/'), false);
 });

@@ -6,51 +6,53 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-const runtime = fs.readFileSync(path.join(__dirname, '../../public/js/utm-attribution.js'), 'utf8');
+const runtime = fs.readFileSync(path.join(__dirname, '../../public/js/utm-attribution.js'), 'utf8')
+  .replace(/^export /gm, '');
+const campaign = { utm_source: 'ad', utm_medium: 'cpc', utm_campaign: 'summer' };
 
-// Model writes that succeed without actually changing the stored value.
-function landing(search, { stored, allowSession = false } = {}) {
-  const location = new URL('https://example.test/' + search);
-  const links = ['/form/', '/form/?service=care&utm_content=hero#book', '/privacy/', 'https://other.test/form/']
-    .map(href => new URL(href, location));
-  let session;
+function landing({ blocked = false, granted = true, target = 'lead-api' } = {}) {
+  const grant = granted ? { decidedAt: Date.now() } : null;
+  const profile = { version: 'test', utmTarget: target, attributionTtlDays: 1, campaigns: [campaign] };
   const window = {
-    location,
-    localStorage: {
-      getItem: () => stored && JSON.stringify({ capturedAt: Date.now(), params: stored }),
-      setItem() {},
-    },
-    sessionStorage: {
-      getItem: () => session,
-      setItem(key, value) {
-        if (allowSession) {
-          session = value;
-        }
-      },
+    __ZVENFIT_COOKIE_CONSENT: {
+      getGrant: () => grant,
+      subscribe: callback => callback(grant ? 'granted' : 'denied', grant, true),
     },
   };
-  const document = { readyState: 'complete', links, get cookie() { return ''; }, set cookie(_) {} };
-  vm.runInNewContext(runtime, { window, document, URLSearchParams });
-  return links;
+  const context = {
+    window, URLSearchParams, performance, addEventListener() {}, clearTimeout() {},
+    location: { search: '?' + new URLSearchParams({ ...campaign, gclid: 'excluded' }) },
+    document: {
+      getElementById: () => ({ textContent: JSON.stringify(profile) }),
+      addEventListener() {},
+    },
+  };
+  let reads = 0;
+  Object.defineProperty(context, 'localStorage', {
+    get() {
+      reads++;
+      if (blocked) throw new DOMException('Access denied', 'SecurityError');
+      // Some browsers silently ignore writes.
+      return { getItem: () => null, setItem() {}, removeItem() {} };
+    },
+  });
+  vm.runInNewContext(runtime, context);
+  const result = window.__ZVENFIT_ATTRIBUTION.forForm(grant);
+  return { result: result && { ...result }, reads };
 }
 
-test('silent storage failure forwards only current campaign fields to same-origin booking links', () => {
-  const [book, preset, privacy, external] = landing('?utm_source=ad&utm_content=tile&gclid=click&other=ignored');
-  assert.deepEqual(Object.fromEntries(book.searchParams), { utm_source: 'ad', utm_content: 'tile', gclid: 'click' });
-  assert.equal(preset.searchParams.get('service'), 'care');
-  assert.deepEqual(preset.searchParams.getAll('utm_content'), ['hero']);
-  assert.equal(preset.searchParams.get('utm_source'), 'ad');
-  assert.equal(preset.hash, '#book');
-  assert.equal(privacy.search, '');
-  assert.equal(external.search, '');
+for (const blocked of [true, false]) {
+  test(`approved campaign stays available on this page when storage ${blocked ? 'throws' : 'ignores writes'}`, () => {
+    const { result, reads } = landing({ blocked });
+    assert.ok(reads > 0);
+    assert.deepEqual(result, campaign);
+  });
+}
+
+test('without a grant no campaign is read or sent, even when storage would throw', () => {
+  assert.deepEqual(landing({ granted: false, blocked: true }), { result: null, reads: 0 });
 });
 
-test('a stale record must not suppress the fallback or leak old fields into the link', () => {
-  const stored = { utm_source: 'previous', gclid: 'old' };
-  assert.equal(landing('?utm_source=new', { stored })[0].search, '?utm_source=new');
-  assert.equal(landing('?other=ignored', { stored })[0].search, '');
-});
-
-test('a successful session write keeps the booking URL clean', () => {
-  assert.equal(landing('?utm_source=ad', { allowSession: true })[0].search, '');
+test('a Metrika-only grant never forwards the campaign to a form', () => {
+  assert.equal(landing({ target: 'metrika' }).result, null);
 });

@@ -9,13 +9,13 @@ const vm = require('node:vm');
 
 const KINDS = ['lead', 'newsletter'];
 const ID_KEY = 'submission_id';
-const runtimeFiles = kind => ['analytics.js', 'form-client.js', `${kind}-form.js`];
+const runtimeFiles = kind => ['form-client.js', `${kind}-form.js`];
 
 function response(status = 202, data = { ok: true, [ID_KEY]: 'saved-submission' }) {
   return { ok: status >= 200 && status < 300, status, json: async () => data };
 }
 
-function mount(kind, fetchResult = async () => response(), dataLayer) {
+function mount(kind, fetchResult = async () => response(), options = {}) {
   const listeners = {};
   const ready = [];
   const calls = [];
@@ -44,8 +44,19 @@ function mount(kind, fetchResult = async () => response(), dataLayer) {
   const root = { querySelector: selector => selector === '.success-message' ? success : error };
   let serial = 0;
   const createId = () => `00000000-0000-4000-8000-${String(++serial).padStart(12, '0')}`;
+  const analyticsEvents = [];
+  let grant = options.grant === null ? null : Object.freeze({ decidedAt: 1 });
   const window = {
-    ZVENFIT_LEAD_API: 'https://example.invalid/lead', dataLayer,
+    ZVENFIT_LEAD_API: 'https://example.invalid/lead',
+    __ZVENFIT_COOKIE_CONSENT: { getGrant: () => grant },
+    __ZVENFIT_ANALYTICS: {
+      track(event, params) {
+        if (options.track) return options.track();
+        if (grant) analyticsEvents.push({ event, ...params });
+        return Boolean(grant);
+      },
+    },
+    __ZVENFIT_ATTRIBUTION: { forForm: current => current === grant && current ? options.utm : null },
     crypto: { randomUUID: createId }, __ZVENFIT_CREATE_SUBMISSION_ID: createId,
   };
   const document = {
@@ -77,8 +88,9 @@ function mount(kind, fetchResult = async () => response(), dataLayer) {
   return {
     calls, window, fields, success, error, button, attributes,
     click,
-    events: () => Array.from(window.dataLayer || [], event => ({ ...event })),
-    conversions: () => Array.from(window.dataLayer || [], event => ({ ...event })).filter(event => event.event === 'form_submitted'),
+    setGrant: next => { grant = next; },
+    events: () => analyticsEvents,
+    conversions: () => analyticsEvents.filter(event => event.event === 'form_submitted'),
     submit: () => {
       click();
       return listeners.submit({ preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {} });
@@ -87,31 +99,17 @@ function mount(kind, fetchResult = async () => response(), dataLayer) {
 }
 
 for (const kind of KINDS) {
-  for (const allowCookie of [true, false]) {
-    test(`${kind}: blocked storage getters still allow submission with ${allowCookie ? 'cookie' : 'URL'} attribution`, async () => {
-      const app = mount(kind);
-      const deny = () => { throw new DOMException('Access denied', 'SecurityError'); };
-      for (const storage of ['localStorage', 'sessionStorage']) {
-        Object.defineProperty(app.window, storage, { get: deny });
-      }
-      const document = { readyState: 'complete', cookie: '' };
-      if (!allowCookie) {
-        Object.defineProperty(document, 'cookie', { get: deny, set: deny });
-      }
-      app.window.location = { protocol: 'https:', search: '?utm_source=campaign&gclid=click' };
-      const runtime = fs.readFileSync(path.join(__dirname, '../../public/js/utm-attribution.js'), 'utf8');
-      vm.runInNewContext(runtime, { window: app.window, document, URLSearchParams });
-
-      // When cookies are available the next page can have a clean URL.
-      if (allowCookie) {
-        app.window.location.search = '';
-      }
-      await app.submit();
-      assert.equal(app.calls.length, 1);
-      assert.deepEqual(app.calls[0].utm, { utm_source: 'campaign', gclid: 'click' });
-      assert.equal(app.success.style.display, 'block');
-    });
-  }
+  test(`${kind}: a blocked storage getter cannot prevent submission or grant consent`, async () => {
+    const app = mount(kind);
+    const deny = () => { throw new DOMException('Access denied', 'SecurityError'); };
+    Object.defineProperty(app.window, 'localStorage', { get: deny });
+    app.window.__ZVENFIT_COOKIE_CONSENT.getGrant = () => app.window.localStorage.getItem('consent');
+    await app.submit();
+    assert.equal(app.calls.length, 1);
+    assert.equal(Object.hasOwn(app.calls[0], 'utm'), false);
+    assert.equal(app.success.revealed, true);
+    assert.deepEqual(app.events(), []);
+  });
 
   test(`${kind}: each button activation emits an attempt before validation, without form data`, () => {
     const app = mount(kind);
@@ -131,20 +129,17 @@ for (const kind of KINDS) {
     assert.deepEqual(app.events(), []);
   });
 
-  test(`${kind}: publishes only after API acceptance, preserves the queue and excludes form data`, async () => {
+  test(`${kind}: E06 publishes only after API acceptance and excludes form data`, async () => {
     let resolve;
     const pending = new Promise(done => { resolve = done; });
-    const queue = [{ event: 'gtm.js' }];
-    const app = mount(kind, () => pending, queue);
+    const app = mount(kind, () => pending);
     const sending = app.submit();
-    assert.deepEqual(app.events(), [{ event: 'gtm.js' }, { event: 'form_submit_attempt', form_type: kind }]);
+    assert.deepEqual(app.events(), [{ event: 'form_submit_attempt', form_type: kind }]);
     assert.equal(app.button.disabled, true);
     assert.equal(app.success.revealed, undefined);
     resolve(response());
     await sending;
-    assert.equal(app.window.dataLayer, queue);
     assert.deepEqual(app.events(), [
-      { event: 'gtm.js' },
       { event: 'form_submit_attempt', form_type: kind },
       { event: 'form_submitted', form_type: kind },
     ]);
@@ -153,7 +148,7 @@ for (const kind of KINDS) {
     assert.equal(app.attributes['aria-busy'], 'false');
   });
 
-  test(`${kind}: creates a queue before GTM loads and counts each new accepted submission`, async () => {
+  test(`${kind}: counts each new accepted submission under the same permission`, async () => {
     const app = mount(kind, async () => response(200));
     await app.submit();
     await app.submit();
@@ -164,6 +159,35 @@ for (const kind of KINDS) {
       { event: 'form_submitted', form_type: kind },
     ]);
     assert.notEqual(app.calls[0].submission_id, app.calls[1].submission_id);
+  });
+
+  test(`${kind}: E06 sends a request without consent and omits a late conversion`, async () => {
+    let resolve;
+    const pending = new Promise(done => { resolve = done; });
+    const app = mount(kind, () => pending, { grant: null });
+    const sending = app.submit();
+    app.setGrant(Object.freeze({ decidedAt: 2 }));
+    resolve(response());
+    await sending;
+    assert.equal(app.calls.length, 1);
+    assert.equal(Object.hasOwn(app.calls[0], 'utm'), false);
+    assert.equal(app.success.style.display, 'block');
+    assert.deepEqual(app.conversions(), []);
+  });
+
+  test(`${kind}: E06/E07 snapshots permission for UTM and conversion, including re-consent`, async () => {
+    let resolve;
+    const pending = new Promise(done => { resolve = done; });
+    const utm = { utm_source: 'test', utm_medium: 'cpc', utm_campaign: 'consent-test' };
+    const app = mount(kind, () => pending, { utm });
+    const sending = app.submit();
+    app.setGrant(null);
+    app.setGrant(Object.freeze({ decidedAt: 1 }));
+    resolve(response());
+    await sending;
+    assert.deepEqual(app.calls[0].utm, utm);
+    assert.equal(app.success.style.display, 'block');
+    assert.deepEqual(app.conversions(), []);
   });
 
   test(`${kind}: ignores a second submit while the first request is pending`, async () => {
@@ -221,7 +245,7 @@ for (const kind of KINDS) {
   });
 
   test(`${kind}: an analytics exception cannot turn acceptance into an error`, async () => {
-    const app = mount(kind, async () => response(), { push() { throw new Error('tag failure'); } });
+    const app = mount(kind, async () => response(), { track() { throw new Error('tag failure'); } });
     await app.submit();
     assert.equal(app.success.style.display, 'block');
     assert.equal(app.error.style.display, 'none');

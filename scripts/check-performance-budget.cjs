@@ -3,9 +3,10 @@
 const fs = require('fs');
 const path = require('path');
 const budget = require('./performance-budget.json');
+const { consentTestDistDir } = require('./build-static.cjs');
 
 const rootDir = path.join(__dirname, '..');
-const distDir = path.join(rootDir, 'dist');
+const distDir = process.env.ZVENFIT_CONSENT_TEST_PROFILE ? consentTestDistDir : path.join(rootDir, 'dist');
 const failures = [];
 
 function walk(dir, files = []) {
