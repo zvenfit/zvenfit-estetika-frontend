@@ -306,12 +306,14 @@ js/*.js (скрипты приложения без CDN-библиотек)
 
 ### Ручная загрузка сайта
 
+Версия URL ассетов зависит от содержимого сборки. После изменения JS или CSS URL меняется даже при прежнем значении ASSET_VERSION. Загружайте ассеты перед HTML.
+
 Скрипт `deploy:yc` напрямую запускает AWS CLI, поэтому использует имена переменных `AWS_*`, хотя сами ключи относятся к Yandex Object Storage:
 
 ```bash
 LEAD_API_URL=https://... \
 YANDEX_METRIKA_ID=... \
-ASSET_VERSION=manual \
+ASSET_VERSION="$(git rev-parse HEAD)" \
 npm run build
 
 node scripts/check-build.cjs
@@ -534,7 +536,7 @@ GitHub адресует уведомление создателю workflow, а �
 | `YC_YDB_VERIFY_SERVICE_ACCOUNT_ID` | ID отдельного `zvenfit-estetika-ydb-verify-sa`, связанного с той же federation |
 | `YC_STORAGE_SERVICE_ACCOUNT_ID` | ID `zvenfit-estetika-site-storage-sa`; WIF к нему не привязывается |
 | `YANDEX_METRIKA_ID` | Идентификатор продакшен-счётчика Метрики |
-| `ASSET_VERSION` | Необязательная версия для сброса кеша; по умолчанию используется номер запуска workflow |
+| `ASSET_VERSION` | Необязательная добавка к хешу содержимого JS и CSS; CI передаёт номер запуска по умолчанию |
 | `YC_LEAD_SERVICE_ACCOUNT_ID` | Обязательный ID отдельного runtime SA функции и таймера |
 | `YDB_DATABASE_ID` | Обязательный ID заранее созданной YDB; позволяет изолированному CI обращаться к базе без права перечислять ресурсы каталога |
 | `YDB_DATABASE_NAME` | Имя Serverless БД; по умолчанию `zvenfit-estetika-leads` |
@@ -615,7 +617,7 @@ npm run deploy:lead-fn
 
 export LEAD_API_URL=...  # значение из вывода deploy:lead-fn
 export YANDEX_METRIKA_ID=...
-export ASSET_VERSION=manual
+export ASSET_VERSION="$(git rev-parse HEAD)"
 npm run build
 node scripts/check-build.cjs
 

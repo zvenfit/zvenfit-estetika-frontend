@@ -1,215 +1,112 @@
-(function () {
-  const TRACKED_PARAMS = [
-    'utm_source',
-    'utm_medium',
-    'utm_campaign',
-    'utm_term',
-    'utm_content',
-    'yclid',
-    'gclid',
-    'fbclid',
-  ];
+export const profile = JSON.parse(document.getElementById('zvenfit-cookie-profile')?.textContent ?? null);
+export const consent = window.__ZVENFIT_COOKIE_CONSENT;
+const key = 'zvenfit_estetika_attribution_v2';
+const mandatory = ['utm_source', 'utm_medium', 'utm_campaign'];
+const fields = [...mandatory, 'utm_term', 'utm_content'];
+const ttl = profile?.attributionTtlDays * 86400000;
+let capturedFor, fallback, expiry;
+let firstNotification = true;
+const restored = ['reload', 'back_forward'].includes(performance.getEntriesByType('navigation')[0]?.type);
 
-  const STORAGE_KEY = 'zvenfit_attribution';
-  const COOKIE_NAME = 'zvenfit_attr';
-  const ATTR_TTL_DAYS = 7;
-  const ATTR_TTL_MS = ATTR_TTL_DAYS * 24 * 60 * 60 * 1000;
-  const COOKIE_MAX_AGE = ATTR_TTL_DAYS * 24 * 60 * 60;
+function recheck() {
+  const grant = consent.getGrant();
+  return grant && stored(grant);
+}
 
-  function isNonEmptyString(value) {
-    return typeof value === 'string' && value.trim() !== '';
+function approved(params) {
+  return params && profile.campaigns.some(campaign => mandatory.every(key => campaign[key] === params[key]) &&
+    Object.entries(params).every(([key, value]) => Object.hasOwn(campaign, key) && campaign[key] === value));
+}
+
+export function readCampaign(grant) {
+  if (!grant || consent?.getGrant() !== grant || profile.utmTarget === 'off') {
+    return null;
   }
-
-  function readUrl() {
-    const params = {};
-    const search = new URLSearchParams(window.location.search);
-
-    for (const key of TRACKED_PARAMS) {
-      const value = search.get(key);
-      if (isNonEmptyString(value)) {
-        params[key] = value.trim();
-      }
-    }
-
-    return params;
-  }
-
-  function parseRecord(raw) {
-    if (!raw) {
+  const search = new URLSearchParams(location.search);
+  const params = {};
+  for (const field of fields) {
+    const values = search.getAll(field);
+    if (values.length > 1) {
       return null;
     }
+    if (values.length) {
+      params[field] = values[0];
+    }
+  }
+  return approved(params) ? params : null;
+}
 
-    try {
-      const data = JSON.parse(raw);
-      if (!data || typeof data !== 'object' || !data.params || typeof data.params !== 'object') {
-        return null;
-      }
-
-      const capturedAt = Number(data.capturedAt);
-      if (!capturedAt || Date.now() - capturedAt > ATTR_TTL_MS) {
-        return null;
-      }
-
-      const params = {};
-      for (const key of TRACKED_PARAMS) {
-        const value = data.params[key];
-        if (isNonEmptyString(value)) {
-          params[key] = value.trim();
-        }
-      }
-
-      return Object.keys(params).length ? params : null;
-    } catch {
+function stored(grant) {
+  clearTimeout(expiry);
+  try {
+    if (profile.utmTarget !== 'lead-api') {
+      localStorage.removeItem(key);
       return null;
     }
-  }
-
-  function serializeRecord(params) {
-    return JSON.stringify({
-      capturedAt: Date.now(),
-      params,
-    });
-  }
-
-  function readFromStorage(storage) {
-    try {
-      return parseRecord(window[storage].getItem(STORAGE_KEY));
-    } catch {
+    const raw = localStorage.getItem(key);
+    const record = JSON.parse(raw);
+    const now = Date.now();
+    if (!Number.isSafeInteger(record?.consentAt) || record.consentAt > grant.decidedAt ||
+        !Number.isSafeInteger(record.capturedAt) || record.capturedAt > now) {
       return null;
     }
-  }
-
-  function writeToStorage(storage, params) {
-    try {
-      window[storage].setItem(STORAGE_KEY, serializeRecord(params));
-
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  function readCookie() {
-    try {
-      const prefix = COOKIE_NAME + '=';
-      const match = document.cookie
-        .split(';')
-        .map(function (part) {
-          return part.trim();
-        })
-        .find(function (part) {
-          return part.startsWith(prefix);
-        });
-      if (!match) {
-        return null;
+    const left = record.capturedAt + ttl - now;
+    if (left <= 0) {
+      if (consent.getGrant() === grant && localStorage.getItem(key) === raw) {
+        localStorage.removeItem(key);
       }
-
-      const raw = decodeURIComponent(match.slice(prefix.length));
-
-      return parseRecord(raw);
-    } catch {
       return null;
     }
-  }
-
-  function writeCookie(params) {
-    try {
-      const encoded = encodeURIComponent(serializeRecord(params));
-      const secure = window.location.protocol === 'https:' ? '; Secure' : '';
-      document.cookie =
-        COOKIE_NAME + '=' + encoded + '; path=/; max-age=' + COOKIE_MAX_AGE + '; SameSite=Lax' + secure;
-
-      return true;
-    } catch {
-      return false;
+    expiry = setTimeout(recheck, Math.min(left, 2 ** 31 - 1));
+    if (record.version === profile.version && record.consentAt === grant.decidedAt &&
+        record.capturedAt >= grant.decidedAt && approved(record.params)) {
+      return record;
     }
-  }
+  } catch { /* No usable record. */ }
+  return null;
+}
 
-  function readStoredParams() {
-    return readFromStorage('localStorage') || readFromStorage('sessionStorage') || readCookie() || {};
+function capture(_choice, grant, acceptedHere) {
+  const enteredWithGrant = firstNotification && !restored;
+  firstNotification = false;
+  if (!grant) {
+    clearTimeout(expiry);
+    fallback = null;
+    return;
   }
-
-  function persist(params) {
-    if (Object.keys(params).length === 0) {
+  const previous = stored(grant);
+  if (profile.utmTarget !== 'lead-api' || grant.decidedAt === capturedFor) {return;}
+  capturedFor = grant.decidedAt;
+  const params = acceptedHere || enteredWithGrant ? readCampaign(grant) : null;
+  if (!params || fields.every(key => params[key] === previous?.params[key])) {
+    return;
+  }
+  const record = { version: profile.version, consentAt: grant.decidedAt, capturedAt: Date.now(), params };
+  try {
+    localStorage.setItem(key, JSON.stringify(record));
+    if (stored(grant)?.capturedAt === record.capturedAt) {
       return;
     }
+  } catch { /* Keep the source in this document. */ }
+  fallback = record;
+}
 
-    writeToStorage('localStorage', params);
-    writeToStorage('sessionStorage', params);
-    writeCookie(params);
+function forForm(grant) {
+  if (!grant || profile?.utmTarget !== 'lead-api' || consent?.getGrant() !== grant) {
+    return null;
   }
+  const record = stored(grant);
+  const latest = fallback && (!record || fallback.capturedAt > record.capturedAt) ? fallback : record;
+  return latest && Date.now() - latest.capturedAt < ttl ? { ...latest.params } : null;
+}
 
-  function isUtmKey(key) {
-    return key.indexOf('utm_') === 0;
-  }
-
-  function mergeAttribution(stored, fromUrl) {
-    const base = Object.assign({}, stored);
-
-    if (
-      isNonEmptyString(fromUrl.utm_source) &&
-      isNonEmptyString(base.utm_source) &&
-      fromUrl.utm_source !== base.utm_source
-    ) {
-      for (const key of Object.keys(base)) {
-        if (isUtmKey(key)) {
-          delete base[key];
-        }
-      }
+window.__ZVENFIT_ATTRIBUTION = Object.freeze({ forForm });
+if (consent) {
+  consent.subscribe(capture);
+  addEventListener('storage', event => {
+    if (event.key === key || event.key === null) {
+      recheck();
     }
-
-    for (let i = 0; i < TRACKED_PARAMS.length; i += 1) {
-      const key = TRACKED_PARAMS[i];
-      if (isNonEmptyString(fromUrl[key])) {
-        base[key] = fromUrl[key];
-      }
-    }
-
-    return base;
-  }
-
-  function sync(fromUrl) {
-    const merged = mergeAttribution(readStoredParams(), fromUrl);
-    persist(merged);
-    return merged;
-  }
-
-  function init() {
-    const fromUrl = readUrl();
-    sync(fromUrl);
-
-    // Browsers can silently ignore writes. Check what the next page will read.
-    const tags = Object.entries(fromUrl);
-    if (!tags.length || !['/', '/index.html'].includes(window.location.pathname)) {
-      return;
-    }
-    const stored = readStoredParams();
-    if (tags.every(([key, value]) => stored[key] === value)) {
-      return;
-    }
-
-    for (const link of document.links) {
-      if (link.origin !== window.location.origin || link.pathname !== '/form/') {
-        continue;
-      }
-      const query = new URLSearchParams(link.search);
-      for (const [key, value] of tags) {
-        if (!query.has(key)) {
-          query.set(key, value);
-        }
-      }
-      link.search = query;
-    }
-  }
-
-  window.__ZVENFIT_ATTRIBUTION = {
-    get: () => mergeAttribution(readStoredParams(), readUrl()),
-    sync: () => sync(readUrl()),
-  };
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
-  } else {
-    init();
-  }
-})();
+  });
+  document.addEventListener('visibilitychange', recheck);
+}
