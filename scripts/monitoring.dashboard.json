@@ -170,7 +170,7 @@
         "targets": [
           {
             "dataSourceId": "a0f40e2b-3170-4202-b754-69999cfdb7a9",
-            "query": "{project=\"folder__b1ge1e4iopttj79hfdfm\", service=\"serverless-functions\", name=\"functions_throttles\", resource_id=\"zvenfit-estetika-telegram-lead\"}",
+            "query": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"__serverless-functions__\", name=\"functions_throttles\", resource_id=\"zvenfit-estetika-telegram-lead\"}",
             "textMode": true,
             "hidden": false,
             "name": "A",
@@ -269,7 +269,7 @@
         "targets": [
           {
             "dataSourceId": "15ca00be-fad1-4c72-95dc-fc8b07dc3f80",
-            "query": "histogram_percentile(95, {project=\"folder__b1ge1e4iopttj79hfdfm\", service=\"serverless-functions\", name=\"duration_ms_histogram\", resource_id=\"zvenfit-estetika-telegram-lead\"})",
+            "query": "histogram_percentile(95, {project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"__serverless-functions__\", name=\"duration_ms_histogram\", resource_id=\"zvenfit-estetika-telegram-lead\"})",
             "textMode": true,
             "hidden": false,
             "name": "A",
