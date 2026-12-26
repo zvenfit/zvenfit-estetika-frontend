@@ -10,8 +10,6 @@
     '.studio-about .about-block',
     '.equipment > .equipment-txt-wrap',
     '.equipment-mobile > .equipment-txt-wrap',
-    '.fitness-block',
-    '.fitness .image-3',
     '.activity-block',
     '.brands > .h2',
     '.brands > .grid',
