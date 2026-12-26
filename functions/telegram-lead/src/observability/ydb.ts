@@ -6,6 +6,7 @@ import {
   phaseFields as queryFields,
   failurePhaseFields,
   retryErrorFields,
+  sdkFailureFields,
   subscribeToDiagnostics,
 } from './ydb-diagnostics';
 import { initializationAttempts } from '../ydb/initialization-attempts';
@@ -91,6 +92,7 @@ export async function observeYdbOperation<T>(
       ...safeErrorFields(error, { fallbackCode: 'ydb_error' }),
       ...failurePhaseFields(operation, error),
       ...(priorError ? { prior_error: priorError } : {}),
+      ...sdkFailureFields(operation, error),
     });
     throw error;
   }
