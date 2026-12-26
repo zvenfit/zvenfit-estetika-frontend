@@ -32,9 +32,25 @@ provider не покрывают полный жизненный цикл эти
 | Log metric output | `cluster="default"`, `service="logging_aggregates"` |
 | Direct gauges | `cluster="default"`, `service="zvenfit-estetika-frontend"` |
 
-Cloud Function runtime errors приходят из системной серии
-`cluster="default"`, `service="__serverless-functions__"`; duration и throttling остаются в
-provider-серии `service="serverless-functions"`. Эти источники не взаимозаменяемы.
+Метрики Cloud Functions для запросов в разделе метрик Monium и в alerts лежат в
+`cluster="default"`, `service="__serverless-functions__"`
+([справочник](https://yandex.cloud/ru/docs/functions/metrics)). Имя `serverless-functions`
+встречается в интерфейсе Cloud Functions и при переходе из сервисного дашборда. Совпадение
+результатов двух форм для каждого запроса проверяется отдельно:
+
+- графики **Ошибки Cloud Function**, **Cloud Function: ограничения запуска** и
+  **Cloud Function: длительность p95** и alert `zfe_function_runtime_errors` — на форме
+  справочника. 25.12.2026 за сутки до 17:00 МСК обе метрики, `functions_throttles` и
+  `duration_ms_histogram`, непустые; прежнюю форму (`service="serverless-functions"` без
+  `cluster`) Обозреватель не выполняет;
+- alerts `zvenfit_estetika_function_throttles` и `zfe_retry_trigger_errors` и запрос
+  триггера на графике **Rate limiter и retry-trigger: ошибки** — пока на прежней форме,
+  их проверка идёт в [#54](https://github.com/zvenfit/zvenfit-estetika-frontend/issues/54).
+  Рядов `serverless.triggers.error_per_second` и `serverless.triggers.access_error_per_second`
+  за те же сутки нет и на форме справочника.
+
+Ноль на графике ограничений подтверждает, что ряд читается, а не то, что alert сработает.
+Приёмка p95 — в [#56](https://github.com/zvenfit/zvenfit-estetika-frontend/issues/56).
 
 Pino пишет structured JSON в stdout Cloud Function. Во всех application logs присутствуют
 `application`, `environment`, `service`, `event`, уровень и при наличии `request_id`. Логгер
@@ -499,6 +515,36 @@ jq -eS "$f" p1.json > a.json && jq -eS "$f" p3.json > b.json && diff a.json b.js
 встроенном diff перед **Применить** нет других отличий, кроме разобранных ошибочных, ID порогов и
 `titleVisibility` (п. 2 этого раздела). Если отличий, кроме согласованных, не осталось, а плитки нет,
 причина не в панели: правило в Monium сверить с записью конфига и написать в PR правки.
+
+### Запросы графиков
+
+Запрос графика меняют на рабочей панели по п. 1–3 и 5 раздела [Статусная зона](#статусная-зона)
+с теми же правилами очереди в #120: после одобрения ветки и до её слияния. Отличия от того раздела:
+
+- в редакторе меняются только строки `query` графиков из ветки; во встроенном diff и при сравнении
+  `p1.json` с `p2.json` их ровно столько же. Для
+  [#54](https://github.com/zvenfit/zvenfit-estetika-frontend/issues/54) строк две:
+  **Cloud Function: ограничения запуска** и **Cloud Function: длительность p95**;
+- вместо п. 4 — перезагрузить панель и сразу скопировать JSON (`p2.json`; в п. 5 сравнить его же,
+  заново не копировать). Затем сравнить каждый изменённый график с его новым запросом в
+  Обозревателе за то же окно: у ограничений запуска совпадает набор `version_id`, у p95 один ряд.
+  Не совпало — откат.
+
+Откат:
+
+1. Взять панель в #120, если она уже освобождена. Скопировать свежий JSON (`p2r.json`) и сравнить
+   эти строки `query` с `p2.json`. Если они отличаются, остановиться и разобрать отличие в #120:
+   запрос меняли позже.
+2. Вернуть только эти строки из `p1.json` (во встроенном diff только они), **Применить**,
+   **Сохранить**, перезагрузить.
+3. Снова скопировать JSON и сравнить с `p1.json` командой из п. 1 «Статусной зоны» (без ID
+   порогов): остаются только согласованные чужие правки.
+   После отката #54 оба графика снова покажут «Нет данных».
+
+Если ветка ещё не слита, её не сливать. Если уже слита, отдельным PR вернуть эти запросы в
+`scripts/monitoring.dashboard.json` и `scripts/monitoring.config.json`, а также их тест и список
+форм в
+[Taxonomy и источники](#taxonomy-и-источники).
 
 ## Provisioning и drift
 

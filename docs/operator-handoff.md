@@ -85,8 +85,9 @@ shortcuts. Борда показывает source
 series для storage/outbox и Telegram failures, YDB retries/slow query, rate limiter/retry-trigger и
 Cloud Function throttling. Runtime-error alert изолирован на
 `zvenfit-estetika-telegram-lead` и использует системную серию
-`cluster="default"`, `service="__serverless-functions__"`; throttling/duration используют
-provider-серию `service="serverless-functions"`. Drift-check на том срезе совпал. Synthetic smoke 2026-08-17
+`cluster="default"`, `service="__serverless-functions__"`; throttling/duration на том срезе
+использовали `service="serverless-functions"`, действующие селекторы — в
+[monitoring.md](monitoring.md#taxonomy-и-источники). Drift-check на том срезе совпал. Synthetic smoke 2026-08-17
 подтвердил ожидаемые пороги, 13 успешных отправок (оба канала для paging, только email для slow-YDB)
 и возврат правил в `OK`. YDB session phases отложены как нестабильный техдолг; paging использует
 только `query_execute`.
@@ -137,7 +138,7 @@ verification и production smoke успешны. Публикации конте
    `scripts/cdn-security-headers.json`);
 3. после стабильного периода dual-publish удалить legacy queue gauge отдельным rollout;
 4. проверить новые поля естественного `ydb_retry` и восстановление worker после
-   rollout 25–26 сентября, исправить p95 selector. Retention 14 дней и диагностика
+   rollout 25–26 сентября, принять p95 ([#56](https://github.com/zvenfit/zvenfit-estetika-frontend/issues/56)). Retention 14 дней и диагностика
    версии от 19 сентября уже подтверждены проверкой 24 сентября.
 
 ## 5. Production-проверка с реальными данными
