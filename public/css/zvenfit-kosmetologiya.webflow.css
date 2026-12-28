@@ -2516,44 +2516,83 @@ body > .footer {
 .cookie-notice {
   position: fixed;
   z-index: 99;
-  right: max(12px, env(safe-area-inset-right));
-  bottom: var(--bottom-inset);
+  right: max(24px, env(safe-area-inset-right));
+  bottom: max(20px, env(safe-area-inset-bottom));
   box-sizing: border-box;
-  max-width: min(35rem, calc(100% - 24px));
+  width: 384px;
   max-height: min(50dvh, 100dvh - var(--menu-height) - var(--booking-clearance, 0px) - var(--bottom-inset) - var(--fixed-gap));
   overflow: auto;
-  color: var(--black);
-  background: var(--beige);
-  border: 1px solid var(--powder);
-  border-radius: 5px;
-  padding: 16px;
-  font: 1rem/1.45 Involve, Arial, sans-serif;
+  padding: 21px 22px 22px;
+  color: #534349;
+  background: #fffbf7;
+  border-radius: 14px;
+  box-shadow: 0 12px 42px #27101a24, 0 1px 5px #27101a09, inset 0 0 0 1px #e4d6ce;
+  font: 400 .9375rem/1.4 Involve, Arial, sans-serif;
   overflow-wrap: anywhere;
 }
 
-.cookie-notice p {
-  margin: 0 0 12px;
+.cookie-title {
+  color: #362328;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-right: 30px;
+  font: 400 1.5rem/1.15 "Sourceserif 4 48 Pt", Georgia, serif;
+  letter-spacing: -.03em;
 }
 
-.cookie-notice a {
-  color: inherit;
+.cookie-title svg {
+  flex: none;
+}
+
+.cookie-title svg, .cookie-title em {
+  color: #934c63;
+}
+
+.cookie-notice p {
+  margin: 10px 0 17px;
+  text-wrap: balance;
+}
+
+.cookie-notice p a {
+  color: #824258;
   text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .cookie-notice button {
-  width: 100%;
+  display: grid;
+  place-items: center;
   min-height: 44px;
-  padding: 6px;
-  border: 1px solid var(--black);
-  border-radius: 5px;
-  color: var(--black);
-  background: var(--white);
-  font: inherit;
-  cursor: pointer;
+  padding: 0;
+  border: 0;
+}
+
+.cookie-accept {
+  width: 100%;
+  border-radius: 6px;
+  color: #692f42;
+  background: #f0d7df;
+  font: 600 1rem/1.2 Involve, Arial, sans-serif;
+}
+
+.cookie-close {
+  position: absolute;
+  top: 12px;
+  right: 9px;
+  width: 44px;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
 }
 
 .cookie-notice button:hover {
-  background: var(--pink);
+  background: #ecc1cf;
+}
+
+.cookie-notice button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
 }
 
 html:has(.cookie-notice:not([hidden])) {
@@ -2561,21 +2600,46 @@ html:has(.cookie-notice:not([hidden])) {
   scroll-padding-bottom: calc(var(--cookie-space) + var(--booking-clearance, 0px));
 }
 
-@media (min-width: 992px) {
-  .cookie-notice {
-    max-width: 384px;
-    padding: 10px 12px;
-  }
-
-  .cookie-notice p {
-    margin-bottom: 6px;
-  }
+body.legal-page:has(.cookie-notice:not([hidden])) {
+  padding-bottom: var(--cookie-space);
 }
 
 @media (max-width: 991px) {
-  /* Only narrow screens need space below the links. Keep the 50% threshold stable. */
+  /* Reserve the footer gap only when needed so the 50% scroll goal stays stable. */
   body:has(> .cookie-notice:not([hidden])):has(.footer.in-view, .form-wrap-block) {
     padding-bottom: var(--cookie-space);
+  }
+
+  .cookie-notice {
+    width: min(380px, 100% - 24px);
+    bottom: var(--bottom-inset);
+    right: max(12px, env(safe-area-inset-right));
+    padding: 17px 18px 18px;
+    font-size: .875rem;
+    border-radius: 12px;
+  }
+
+  .cookie-notice p {
+    margin: 8px 0 14px;
+  }
+
+  .cookie-title {
+    gap: 8px;
+    font-size: 1.4375rem;
+  }
+
+  .cookie-title svg {
+    width: 26px;
+    height: 26px;
+  }
+
+  .cookie-close {
+    top: 7px;
+    right: 4px;
+  }
+
+  .cookie-accept {
+    font-size: .9375rem;
   }
 }
 
@@ -2583,11 +2647,92 @@ html:has(.cookie-notice:not([hidden])) {
   html:has(.mobile-booking-cta.is-visible) {
     --booking-clearance: calc(var(--booking-height) + var(--fixed-gap));
   }
+}
 
+@media (max-width: 639px) {
   .cookie-notice {
     left: max(12px, env(safe-area-inset-left));
-    max-width: none;
-    padding: 12px;
+    margin-inline: auto;
+  }
+}
+
+/* Fade the page behind the card without blocking scrolling or taps. */
+@media screen and (max-width: 639px) and (min-height: 426px) {
+  body:has(.cookie-notice:not([hidden], .is-paused)):not(:has(form[aria-busy="true"]))::after {
+    content: "";
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 89;
+    pointer-events: none;
+    --fade: calc(var(--edge-fade, 32px) + var(--booking-clearance, 0px));
+    height: calc(var(--cookie-space) - var(--fixed-gap) + var(--fade));
+    background: linear-gradient(transparent, white var(--fade));
+  }
+}
+
+@media (max-width: 359px) {
+  .cookie-notice {
+    padding: 14px;
+  }
+
+  .cookie-title {
+    gap: 6px;
+    font-size: 1.25rem;
+  }
+
+  .cookie-title svg {
+    width: 23px;
+    height: 23px;
+  }
+
+  .cookie-close {
+    top: 4px;
+    right: 0;
+  }
+}
+
+@media (max-width: 479px) and (max-height: 605px) {
+  body:has(.cookie-notice:not([hidden])) .home-hero .main-block {
+    padding-block: 26px 62px;
+  }
+
+  body:has(.cookie-notice) {
+    --edge-fade: 8px;
+  }
+}
+
+@media (max-height: 425px) {
+  .cookie-notice {
+    padding-block: 10px;
+  }
+
+  .cookie-notice p {
+    margin: 4px 0 7px;
+    line-height: 1.28;
+  }
+
+  .cookie-close {
+    top: 2px;
+  }
+}
+
+.cookie-notice.is-paused,
+body:has(form[aria-busy="true"]) .cookie-notice {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+html:has(.cookie-notice.is-paused) {
+  scroll-padding-bottom: calc(var(--bottom-inset) + var(--booking-clearance, 0px));
+}
+
+body:has(.cookie-notice.is-paused) .mobile-booking-cta {
+  bottom: var(--bottom-inset);
+}
+
+@media print {
+  .cookie-notice {
+    display: none;
   }
 }
 

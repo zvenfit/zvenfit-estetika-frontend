@@ -7,7 +7,7 @@ const { assetsCdnBase } = require('../../scripts/structured-data.config.json');
 
 const key = 'zvenfit_cookie_notice_v1';
 const notice = page => page.getByTestId('cookie-notice');
-const dismiss = page => notice(page).getByRole('button', { name: 'Понятно', exact: true });
+const accept = page => notice(page).getByRole('button', { name: 'Принять', exact: true });
 const stylesheets = new Map();
 const scripts = new Map([
   ['jquery-3.5.1.min.js', 'node_modules/jquery/dist/jquery.min.js'],
@@ -48,13 +48,13 @@ test.beforeEach(async ({ page, baseURL }) => {
 });
 
 for (const path of ['/', '/form/']) {
-  test(path + ' dismissal only remembers the notice and keeps tracking intact', async ({ page }) => {
+  test(path + ' closing is temporary, accepting is remembered and both keep tracking intact', async ({ page }) => {
     await page.goto(path + '?utm_source=test');
     await expect(notice(page)).toBeVisible();
     await expect(notice(page)).toHaveCount(1);
-    await expect(notice(page).getByRole('button')).toHaveCount(1);
-    await expect(dismiss(page)).toBeEnabled();
-    const placeholder = notice(page).getByRole('link', { name: 'cookie и похожие технологии' });
+    const close = notice(page).getByRole('button', { name: 'Закрыть уведомление' });
+    await expect(accept(page)).toBeEnabled();
+    const placeholder = notice(page).getByRole('link', { name: 'Cookie и похожие технологии' });
     await expect(placeholder).toHaveAttribute('aria-disabled', 'true');
     expect(await placeholder.getAttribute('href')).toBeNull();
 
@@ -65,19 +65,47 @@ for (const path of ['/', '/form/']) {
       gtm: window.dataLayer.map(item => item.event),
       metrika: window.ym.a.map(args => args[1]),
     }));
+    const initial = await state();
+    await close.click();
+    await expect(notice(page)).toBeHidden();
+    expect(await state()).toEqual(initial);
+    await page.reload();
+    await expect(notice(page)).toBeVisible();
+
     const before = await state();
     expect(before.gtm).toContain('gtm.js');
     expect(before.metrika).toEqual(['init']);
     expect(before.local.zvenfit_attribution).toContain('utm_source');
     expect(before.local[key]).toBeUndefined();
 
-    await dismiss(page).press('Enter');
+    await accept(page).press('Enter');
     await expect(notice(page)).toBeHidden();
     expect(await state()).toEqual({ ...before, local: { ...before.local, [key]: '1' } });
     await page.reload();
     await expect(notice(page)).toBeHidden();
     await page.goto(path === '/' ? '/form/' : '/');
     await expect(notice(page)).toBeHidden();
+  });
+
+  test(path + ' notice waits ten seconds after the last form blur', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'mobile-chrome');
+    await page.clock.install();
+    await page.goto(path);
+    await expect(notice(page)).toBeVisible();
+    const field = page.getByLabel(path === '/' ? 'Номер телефона' : 'Имя', { exact: true });
+    await field.focus();
+    await expect(notice(page)).toBeHidden();
+    await field.blur();
+    await page.clock.fastForward(6_000);
+    await expect(notice(page)).toBeHidden();
+    await field.focus();
+    await page.clock.fastForward(11_000);
+    await expect(notice(page)).toBeHidden();
+    await field.blur();
+    await page.clock.fastForward(9_000);
+    await expect(notice(page)).toBeHidden();
+    await page.clock.fastForward(1_000);
+    await expect(notice(page)).toBeVisible();
   });
 }
 
@@ -92,7 +120,7 @@ test('dismissal keeps the 50% scroll threshold stable', async ({ page }) => {
   const middle = Math.ceil(height / 2) - page.viewportSize().height;
   await scrollTo(middle - 8);
   expect(await depth()).toBe(0);
-  await dismiss(page).click();
+  await accept(page).click();
   expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(height);
   await scrollTo(middle - 9);
   expect(await depth()).toBe(0);
@@ -204,7 +232,7 @@ for (const path of ['/', '/form/']) {
     // The footer observer can change the scroll limit after it enters the viewport.
     await scrollToBottom();
     await expectDocumentLinksClear(page);
-    await dismiss(page).click();
+    await accept(page).click();
     await expect(notice(page)).toBeHidden();
     // No second swipe should be needed to reach the new end of the page.
     const gap = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight - scrollY);
@@ -221,6 +249,10 @@ for (const [width, height, action] of [
   test('contact options stay accessible with the notice at ' + width + 'px', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name === 'tablet-chrome');
     await page.setViewportSize({ width, height });
+    const checkAccepted = width === 320 || height === 390;
+    if (checkAccepted) {
+      await page.clock.install();
+    }
     await page.goto('/form/');
     await expect(notice(page)).toBeVisible();
     const combo = page.getByRole('combobox');
@@ -244,7 +276,8 @@ for (const [width, height, action] of [
     const header = await page.getByTestId('site-header').boundingBox();
     const list = await page.getByRole('listbox').boundingBox();
     expect(list.y).toBeGreaterThanOrEqual(header.y + header.height);
-    expect(list.y + list.height).toBeLessThanOrEqual((await notice(page).boundingBox()).y);
+    await expect(notice(page)).toBeHidden();
+    expect(list.y + list.height).toBeLessThanOrEqual(height);
 
     const options = page.getByRole('option');
     await expect(options).toHaveCount(4);
@@ -260,8 +293,10 @@ for (const [width, height, action] of [
     }
     await page.keyboard.press('Enter');
     await expect(page.getByLabel('Ваш username в Telegram')).toBeVisible();
-    if (width === 320 || height === 390) {
-      await dismiss(page).click();
+    if (checkAccepted) {
+      await combo.blur();
+      await page.clock.fastForward(10_000);
+      await accept(page).click();
       await expect(notice(page)).toBeHidden();
     }
     await combo.click();
@@ -309,11 +344,8 @@ async function submitForm(page, form) {
   await expect(success).toBeInViewport({ ratio: 1 });
   const header = await page.getByTestId('site-header').boundingBox();
   const box = await success.boundingBox();
-  const banner = await notice(page).boundingBox();
   expect(box.y).toBeGreaterThanOrEqual(header.y + header.height);
-  if (banner) {
-    expect(box.y + box.height).toBeLessThanOrEqual(banner.y);
-  }
+  await expect(notice(page)).toBeHidden();
   expect(submissions).toHaveLength(1);
   expect(submissions[0]).toMatchObject({
     form_type: form,
@@ -333,7 +365,7 @@ for (const form of ['lead', 'newsletter']) {
     test(form + ' keeps UTM and events with the notice ' + (closed ? 'closed' : 'open'), async ({ page }) => {
       await page.goto((lead ? '/' : '/form/') + '?utm_source=test&utm_medium=cpc');
       if (closed) {
-        await dismiss(page).click();
+        await accept(page).click();
       }
       await page.goto(lead ? '/form/' : '/');
       await expect(notice(page)).toBeVisible({ visible: !closed });
@@ -358,7 +390,7 @@ for (const form of ['lead', 'newsletter']) {
       }
     }, key);
     await page.goto((lead ? '/' : '/form/') + '?utm_source=test&utm_medium=cpc');
-    await dismiss(page).click();
+    await accept(page).click();
     await expect(notice(page)).toBeHidden();
     expect(await page.evaluate(() => window.blockedNoticeCalls)).toEqual(['getItem', 'setItem']);
     await page.goto(lead ? '/form/' : '/');
