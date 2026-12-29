@@ -30,14 +30,16 @@ document.addEventListener('DOMContentLoaded', function () {
     return optionList.findIndex(option => option.getAttribute('aria-selected') === 'true');
   }
 
-  function setOpen(open, activateOption = false) {
-    options.style.display = open ? 'block' : 'none';
+  const isOpen = () => selected.getAttribute('aria-expanded') === 'true';
+
+  function setOpen(open) {
     selected.setAttribute('aria-expanded', String(open));
 
-    if (open && activateOption) {
+    if (open) {
+      options.scrollIntoView({ block: 'nearest', behavior: 'instant' });
       const selectedIndex = getSelectedIndex();
       setActiveOption(selectedIndex >= 0 ? selectedIndex : 0);
-    } else if (!open) {
+    } else {
       setActiveOption(-1);
     }
   }
@@ -68,10 +70,11 @@ document.addEventListener('DOMContentLoaded', function () {
     }
   }
 
-  selected.addEventListener('click', function () {
-    const shouldOpen = options.style.display !== 'block';
-    setOpen(shouldOpen, shouldOpen);
-  });
+  function toggle() {
+    setOpen(!isOpen());
+  }
+
+  selected.addEventListener('click', toggle);
 
   document.addEventListener('click', function (event) {
     if (!event.target.closest('.custom-select')) {
@@ -93,8 +96,8 @@ document.addEventListener('DOMContentLoaded', function () {
     }
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
-      if (options.style.display !== 'block') {
-        setOpen(true, true);
+      if (!isOpen()) {
+        setOpen(true);
       } else if (optionList[currentIndex]) {
         selectOption(optionList[currentIndex]);
       }
@@ -108,11 +111,11 @@ document.addEventListener('DOMContentLoaded', function () {
       return;
     }
     event.preventDefault();
-    const wasOpen = options.style.display === 'block';
-    setOpen(true, !wasOpen);
-    const direction = event.key === 'ArrowDown' ? 1 : -1;
-    if (wasOpen) {
+    if (isOpen()) {
+      const direction = event.key === 'ArrowDown' ? 1 : -1;
       setActiveOption((currentIndex + direction + optionList.length) % optionList.length);
+    } else {
+      setOpen(true);
     }
   });
 
@@ -120,8 +123,7 @@ document.addEventListener('DOMContentLoaded', function () {
   if (label) {
     label.addEventListener('click', function (event) {
       event.stopPropagation();
-      const shouldOpen = options.style.display !== 'block';
-      setOpen(shouldOpen, shouldOpen);
+      toggle();
       selected.focus();
     });
   }

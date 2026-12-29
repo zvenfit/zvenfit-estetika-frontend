@@ -36,6 +36,7 @@ for (const rel of [
   'personal-data-processing/index.html',
   'css/zvenfit-kosmetologiya.webflow.min.css',
   'css/legal-documents.min.css',
+  'js/cookie-notice.js',
 ]) read(rel);
 
 const files = walk(distDir);
@@ -44,6 +45,13 @@ const gtmEnabled = (process.env.NODE_ENV || 'production') === 'production';
 const gtmExcludedPages = new Set(['404.html', 'privacy/index.html', 'personal-data-processing/index.html']);
 for (const rel of files.filter(file => file.endsWith('.html'))) {
   const html = read(rel);
+  const notices = html.match(/\bdata-cookie-consent\b/g) || [];
+  const scripts = html.match(/\/js\/cookie-notice\.js\b/g) || [];
+  const expected = rel === '404.html' ? 0 : 1;
+  if (notices.length !== expected || scripts.length !== expected ||
+      (expected && !html.includes('/js/cookie-notice.js?v='))) {
+    throw new Error(`check-build: unexpected cookie notice or script on ${rel}`);
+  }
   if (html.includes('__GTM_CONTAINER_ID__')) {
     throw new Error(`check-build: unresolved GTM placeholder in ${rel}`);
   }
