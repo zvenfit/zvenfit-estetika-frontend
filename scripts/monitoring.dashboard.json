@@ -878,7 +878,7 @@
         "targets": [
           {
             "dataSourceId": "1344e701-9831-48cd-9f73-7923a59f5c89",
-            "query": "{project=\"folder__b1ge1e4iopttj79hfdfm\", service=\"ydb\", name=\"resources.storage.used_bytes\", database.serverless=\"zvenfit-estetika-leads\"}",
+            "query": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"__ydb__\", name=\"resources.storage.used_bytes\", database.serverless=\"zvenfit-estetika-leads\"}",
             "textMode": false,
             "hidden": false,
             "name": "A",
@@ -886,7 +886,7 @@
           },
           {
             "dataSourceId": "1344e701-9831-48cd-9f73-7923a59f5c89",
-            "query": "{project=\"folder__b1ge1e4iopttj79hfdfm\", service=\"ydb\", name=\"resources.storage.limit_bytes\", database.serverless=\"zvenfit-estetika-leads\"}",
+            "query": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"__ydb__\", name=\"resources.storage.limit_bytes\", database.serverless=\"zvenfit-estetika-leads\"}",
             "textMode": false,
             "hidden": false,
             "name": "B",
