@@ -355,12 +355,33 @@ test('platform alerts cover runtime errors, throttling and storage capacity', ()
   assert.match(runtime.metricSelector, /cluster="default"/);
   assert.match(runtime.metricSelector, /service="__serverless-functions__"/);
   assert.equal(runtime.aggregation, 'max');
-  assert.match(throttles.metricSelector, /name="functions_throttles"/);
+  assert.equal(
+    throttles.metricSelector,
+    '{project="folder__b1ge1e4iopttj79hfdfm", service="serverless-functions", name="functions_throttles", resource_id="zvenfit-estetika-telegram-lead"}',
+  );
   assert.match(storage.queries.map(query => query.query).join('\n'), /zvenfit-estetika-leads/);
   assert.equal(storage.signal, 'C');
   assert.equal(storage.warning, 70);
   assert.equal(storage.alarm, 85);
   assert.equal(storage.noData, 'WARNING');
+});
+
+test('throttling and p95 charts read Cloud Functions metrics by the documented selector', () => {
+  const selector = name =>
+    `{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__serverless-functions__", name="${name}", resource_id="zvenfit-estetika-telegram-lead"}`;
+  const expected = {
+    'Cloud Function: ограничения запуска': selector('functions_throttles'),
+    'Cloud Function: длительность p95': `histogram_percentile(95, ${selector('duration_ms_histogram')})`,
+  };
+  const { functionThrottles, functionDurationP95 } = config.dashboard;
+
+  assert.equal(functionThrottles.metricSelector, expected[functionThrottles.title]);
+  assert.equal(functionDurationP95.query, expected[functionDurationP95.title]);
+  for (const [title, query] of Object.entries(expected)) {
+    const charts = dashboard.widgets.filter(widget => widget.multiSourceChart?.title === title);
+    assert.equal(charts.length, 1, title);
+    assert.deepEqual(charts[0].multiSourceChart.targets.map(target => target.query), [query]);
+  }
 });
 
 test('dashboard contains the compact Estetika operational view', () => {
@@ -389,10 +410,6 @@ test('dashboard contains the compact Estetika operational view', () => {
   assert.equal(
     config.dashboard.runtimeErrors.metricSelector,
     config.alerts.find(item => item.id === 'zfe_function_runtime_errors').metricSelector,
-  );
-  assert.equal(
-    config.dashboard.functionThrottles.metricSelector,
-    config.alerts.find(item => item.id === 'zvenfit_estetika_function_throttles').metricSelector,
   );
   assert.match(config.dashboard.functionDurationP95.query, /^histogram_percentile\(95,/);
   assert.match(config.dashboard.retryWorkerHeartbeat.metricSelector, /retry_worker_heartbeat/);

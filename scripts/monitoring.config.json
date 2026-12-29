@@ -95,13 +95,13 @@
     },
     "functionThrottles": {
       "title": "Cloud Function: ограничения запуска",
-      "metricSelector": "{project=\"folder__b1ge1e4iopttj79hfdfm\", service=\"serverless-functions\", name=\"functions_throttles\", resource_id=\"zvenfit-estetika-telegram-lead\"}",
+      "metricSelector": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"__serverless-functions__\", name=\"functions_throttles\", resource_id=\"zvenfit-estetika-telegram-lead\"}",
       "visualization": "chart",
       "pagingAlert": true
     },
     "functionDurationP95": {
       "title": "Cloud Function: длительность p95",
-      "query": "histogram_percentile(95, {project=\"folder__b1ge1e4iopttj79hfdfm\", service=\"serverless-functions\", name=\"duration_ms_histogram\", resource_id=\"zvenfit-estetika-telegram-lead\"})",
+      "query": "histogram_percentile(95, {project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"__serverless-functions__\", name=\"duration_ms_histogram\", resource_id=\"zvenfit-estetika-telegram-lead\"})",
       "unit": "milliseconds",
       "visualization": "chart",
       "pagingAlert": false

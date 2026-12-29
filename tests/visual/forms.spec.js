@@ -43,6 +43,12 @@ test('lead form submits once and shows the accepted state', async ({ page, isMob
   const menu = await page.getByTestId('site-header').filter({ visible: true }).boundingBox();
   expect((await success.boundingBox()).y).toBeGreaterThanOrEqual(menu.y + menu.height);
   expect(requests).toBe(1);
+  expect(payload).toMatchObject({
+    form_type: 'lead',
+    name: 'Анна',
+    phone: '+7 (999) 123-45-67',
+    service: 'WhatsApp',
+  });
   expect(payload.consents).toEqual({
     version: '2026-08-14-v2',
     personal_data: true,
@@ -80,6 +86,10 @@ test('newsletter explains rate limiting and moves focus to the error', async ({ 
     const { left, right, top, bottom } = message.getBoundingClientRect();
     return [top + 1, bottom - 1].every(y => message.contains(document.elementFromPoint((left + right) / 2, y)));
   })).toBe(true);
+  expect(payload).toMatchObject({
+    form_type: 'newsletter',
+    phone: '+7 (999) 123-45-67',
+  });
   expect(payload.consents).toEqual({
     version: '2026-08-14-v2',
     personal_data: true,
