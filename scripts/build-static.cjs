@@ -39,6 +39,7 @@ const CACHE_BUST_SCRIPTS = [
   'back-button.js',
   'social-links.js',
   'ui-polish.js',
+  'cookie-notice.js',
 ];
 
 function loadEnvFile(filename) {
@@ -389,6 +390,7 @@ function runBuild() {
   minifySiteCss();
   pruneDistStaticAssets();
 
+  const cookieNotice = fs.readFileSync(path.join(__dirname, 'snippets', 'cookie-notice.html'), 'utf8');
   let headSnippetsInjected = 0;
   let openGraphInjected = 0;
   let structuredDataInjected = 0;
@@ -398,22 +400,21 @@ function runBuild() {
     const pagePath = getPagePath(htmlPath, distDir);
     pagePaths.push(pagePath);
 
+    const isNotFoundPage = pagePath === '/404.html';
+    let html = fs.readFileSync(htmlPath, 'utf8');
+    if (!isNotFoundPage) {
+      html = html.replace('</body>', () => cookieNotice + '</body>');
+    }
+
     // Legal documents are standalone converted HTML files. Version their CSS,
     // but do not inject landing-page analytics, OG or JSON-LD.
     if (LEGAL_PAGE_PATHS.has(pagePath)) {
-      const html = bustAssetUrls(
-        stripOfficeMetadata(fs.readFileSync(htmlPath, 'utf8')),
-        assetVersion,
-        assetsCdnBase,
-      );
+      html = bustAssetUrls(stripOfficeMetadata(html), assetVersion, assetsCdnBase);
       fs.writeFileSync(htmlPath, html, 'utf8');
       continue;
     }
 
     const pageMeta = config.pages?.[pagePath] || {};
-    let html = fs.readFileSync(htmlPath, 'utf8');
-    const isNotFoundPage = pagePath === '/404.html';
-
     html = normalizeRootRelativePaths(html);
     html = stripWebflowGenerator(html);
     html = applyPageMeta(html, pageMeta);

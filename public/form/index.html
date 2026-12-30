@@ -75,6 +75,9 @@
   box-sizing: border-box;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
 }
+.select-selected[aria-expanded="true"] + .select-options {
+  display: grid;
+}
 .select-options div {
   padding: 10px;
   font-size: 18px;
@@ -82,7 +85,6 @@
   cursor: pointer;
   transition: background-color 0.2s ease, color 0.2s ease;
 }
-/* Ховер и активный пункт при навигации с клавиатуры */
 .select-options div:hover,
 .select-options div.active {
   background-color: #EFDAE0;
@@ -92,6 +94,22 @@
   .select-options div {
     font-size: 16px;
   }
+}
+@media (min-width: 768px) and (max-width: 991px) and (max-height: 500px) {
+  body:has(.cookie-notice:not([hidden])) .select-options {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (max-width: 479px) and (max-height: 700px) {
+  body:has(.cookie-notice:not([hidden])) .form-wrap-block { padding-top: 20px; }
+  body:has(.cookie-notice:not([hidden])) .form-block-2 { margin-top: 14px; }
+}
+@media (max-width: 479px) and (max-height: 690px) {
+  body:has(.cookie-notice:not([hidden])) .form-wrap-block { padding-top: 12px; }
+  body:has(.cookie-notice:not([hidden])) .form-block-2 { margin-top: 10px; }
+  body:has(.cookie-notice:not([hidden])) .form-wrap-block .heading.center { font-size: 20px; letter-spacing: -.03em; }
+  body:has(.cookie-notice:not([hidden])) .form-2 { gap: 4px; line-height: 1.1; }
+  body:has(.cookie-notice:not([hidden])) .form-2 .text-field-2 { margin-bottom: 4px; height: 44px; }
 }
 </style>
 </head>
@@ -122,7 +140,7 @@
           <h1 class="heading center"><em>ЗАПОЛНИТЕ ФОРМУ И МЫ С ВАМИ СВЯЖЕМСЯ!</em></h1>
         </div>
         <div id="tg-send" class="form-block-2 w-form">
-          <form data-testid="lead-form" id="wf-form-tg-send" name="wf-form-tg-send" data-name="tg-send" method="post" class="form-2 ym-hide-content" data-consent-version="2026-08-14-v2" data-consent-mode="submit" data-wf-page-id="6a191d66ac9a21b7c59331c1" data-wf-element-id="e9dd3237-7ec1-930d-47ca-2fca2fb90a38"><label for="name" class="field-label">Имя</label><input class="text-field-2 w-input" maxlength="256" name="name" data-name="name" placeholder="" type="text" id="name" autocomplete="name" required=""><label for="phone" class="field-label">Телефон</label><input class="text-field-2 w-input" maxlength="256" name="phone" data-name="phone" placeholder="+7 (___) ___-__-__" type="tel" id="phone" autocomplete="tel" required=""><input class="form-honeypot" name="website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true"><label id="contact-method-label" class="field-label">Как с вами связаться?</label>
+          <form data-testid="lead-form" id="wf-form-tg-send" name="wf-form-tg-send" data-name="tg-send" method="post" class="form-2 ym-hide-content" data-consent-version="2026-08-14-v2" data-consent-mode="submit" data-wf-page-id="6a191d66ac9a21b7c59331c1" data-wf-element-id="e9dd3237-7ec1-930d-47ca-2fca2fb90a38"><label for="name" class="field-label">Имя</label><input class="text-field-2 w-input" maxlength="256" name="name" data-name="name" placeholder="" type="text" id="name" autocomplete="name" required=""><label for="phone" class="field-label">Телефон</label><input class="text-field-2 w-input" maxlength="256" name="phone" data-name="phone" placeholder="+7 (___) ___-__-__" type="tel" id="phone" autocomplete="tel" required=""><input class="form-honeypot" name="website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true"><label id="contact-method-label" data-testid="contact-method-label" class="field-label">Как с вами связаться?</label>
             <div class="code-embed w-embed">
               <div class="custom-select">
                 <div class="select-selected" id="custom-select" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="contact-method-options" aria-labelledby="contact-method-label" aria-describedby="contact-method-error" aria-required="true" aria-invalid="false" tabindex="0">
@@ -165,7 +183,7 @@
   <div class="w-layout-blockcontainer brands w-container"></div>
   </main>
   <footer id="contact" class="w-layout-blockcontainer footer w-container">
-    <div class="footer-block">
+    <div data-testid="footer-block" class="footer-block">
       <div class="footer-h-txt-wrap">
         <h2 class="heading">Будем рады видеть вас у нас в студии!</h2>
         <div class="footer-txt-wrap">
@@ -178,7 +196,7 @@
         </div>
       </div>
       <div class="w-layout-vflex socials-wrap">
-        <div class="w-layout-hflex socials">
+        <div data-testid="footer-socials" class="w-layout-hflex socials">
           <!-- Legacy CDN filenames do not match the artwork; keep this verified mapping. -->
           <a href="https://wa.me/79688440088" target="_blank" rel="noopener noreferrer" aria-label="WhatsApp" class="w-inline-block"><img src="https://storage.yandexcloud.net/zvenfit-estetika/images/icons/social-vk.svg" width="50" height="50" loading="lazy" alt=""></a>
           <a href="https://t.me/zvenfit" target="_blank" rel="noopener noreferrer" aria-label="Telegram" class="w-inline-block"><img src="https://storage.yandexcloud.net/zvenfit-estetika/images/icons/social-whatsapp.svg" width="50" height="50" loading="lazy" alt=""></a>
