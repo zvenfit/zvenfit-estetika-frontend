@@ -359,7 +359,15 @@ test('platform alerts cover runtime errors, throttling and storage capacity', ()
     throttles.metricSelector,
     '{project="folder__b1ge1e4iopttj79hfdfm", service="serverless-functions", name="functions_throttles", resource_id="zvenfit-estetika-telegram-lead"}',
   );
-  assert.match(storage.queries.map(query => query.query).join('\n'), /zvenfit-estetika-leads/);
+  // The alert works on the previous form and is changed separately (#54).
+  assert.deepEqual(
+    storage.queries.map(query => query.query),
+    [
+      '{project="folder__b1ge1e4iopttj79hfdfm", service="ydb", name="resources.storage.used_bytes", database.serverless="zvenfit-estetika-leads"}',
+      '{project="folder__b1ge1e4iopttj79hfdfm", service="ydb", name="resources.storage.limit_bytes", database.serverless="zvenfit-estetika-leads"}',
+      '(A / B) * 100',
+    ],
+  );
   assert.equal(storage.signal, 'C');
   assert.equal(storage.warning, 70);
   assert.equal(storage.alarm, 85);
@@ -441,7 +449,21 @@ test('dashboard contains the compact Estetika operational view', () => {
   assert.match(config.dashboard.ydbQueryHealth.metricSelector, /ydb_slow_5m/);
   assert.equal(config.dashboard.ydbQueryHealth.stablePhase, 'query_execute');
   assert.doesNotMatch(config.dashboard.ydbQueryHealth.metricSelector, /session_(acquire|create)/);
-  assert.match(config.dashboard.ydbStorage.queries.join('\n'), /zvenfit-estetika-leads/);
+  // Without cluster and with service="ydb" the chart stays empty (#54).
+  assert.deepEqual(
+    config.dashboard.ydbStorage.queries,
+    ['used_bytes', 'limit_bytes'].map(
+      name =>
+        `{project="folder__b1ge1e4iopttj79hfdfm", cluster="default", service="__ydb__", name="resources.storage.${name}", database.serverless="zvenfit-estetika-leads"}`,
+    ),
+  );
+  assert.deepEqual(
+    dashboard.widgets
+      .map(widget => widget.multiSourceChart)
+      .find(chart => chart?.title === config.dashboard.ydbStorage.title)
+      .targets.map(target => target.query),
+    config.dashboard.ydbStorage.queries,
+  );
   assert.match(config.dashboard.rateLimitAndRetryTrigger.queries[0], /rate_limit_errors_5m/);
   assert.match(config.dashboard.rateLimitAndRetryTrigger.queries[0], /rate_limited_5m/);
   assert.match(config.dashboard.rateLimitAndRetryTrigger.queries[1], /a1sc2t1ro4alukatrf99/);

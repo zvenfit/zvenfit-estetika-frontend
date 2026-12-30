@@ -138,7 +138,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "c6d4dc29-3f37-4704-82b2-0f47a7ea4b30"
+              "id": "c3025946-171f-4731-be8b-58f997258653"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -237,7 +237,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "d2305e49-ffc5-42f9-81ad-51b35bbde89c"
+              "id": "f01186a8-c6c8-4ccf-8bb9-d49a6f39ab5b"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -336,7 +336,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "1b46977c-fd76-44bc-9f15-3372397f3ed8"
+              "id": "e91010f3-da87-4d6a-8c7d-33830ea2b46a"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -442,7 +442,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "3fb1eb62-f8c4-4046-a0c7-53ff9705cf90"
+              "id": "558d3cfc-6bb3-4f13-b08e-ccc4f3704ea9"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -541,7 +541,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "8cd91c70-0d86-4fb4-b235-9920cf52aba2"
+              "id": "1459ea2a-e280-4fe4-962f-f8d26ea92689"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -640,7 +640,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "1e7cdfae-a20c-4f94-bf81-4f43e39fee54"
+              "id": "6dd1421b-e6c5-440c-9c14-29aef1363e4c"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -747,7 +747,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "fbb7c293-4305-48db-beec-e9e73502b5e0"
+              "id": "4ef70471-50bf-4e7a-967f-5a6261d00f5f"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -846,7 +846,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "54907836-a7f5-40fa-9cdc-45d92b51dafc"
+              "id": "1a25ec4b-a83d-440f-8079-d1b4eccadc3e"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -878,7 +878,7 @@
         "targets": [
           {
             "dataSourceId": "1344e701-9831-48cd-9f73-7923a59f5c89",
-            "query": "{project=\"folder__b1ge1e4iopttj79hfdfm\", service=\"ydb\", name=\"resources.storage.used_bytes\", database.serverless=\"zvenfit-estetika-leads\"}",
+            "query": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"__ydb__\", name=\"resources.storage.used_bytes\", database.serverless=\"zvenfit-estetika-leads\"}",
             "textMode": false,
             "hidden": false,
             "name": "A",
@@ -886,7 +886,7 @@
           },
           {
             "dataSourceId": "1344e701-9831-48cd-9f73-7923a59f5c89",
-            "query": "{project=\"folder__b1ge1e4iopttj79hfdfm\", service=\"ydb\", name=\"resources.storage.limit_bytes\", database.serverless=\"zvenfit-estetika-leads\"}",
+            "query": "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"__ydb__\", name=\"resources.storage.limit_bytes\", database.serverless=\"zvenfit-estetika-leads\"}",
             "textMode": false,
             "hidden": false,
             "name": "B",
@@ -953,7 +953,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "5d68fca4-721b-4d32-8502-ede451bdb2dc"
+              "id": "c416ddda-0b6e-4e42-a32c-b76ef77ad788"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1060,7 +1060,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "b6c2c23f-5b3b-484e-b097-3cf4f2f3b324"
+              "id": "bcd12640-f112-4599-b6ca-9a2fc7cea382"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1159,7 +1159,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "81ed3c8f-c89c-4283-8ce1-97e0adcae92c"
+              "id": "0dc50cb4-9509-47dc-94b1-c0408dc69feb"
             }
           ],
           "showMode": "CONSTANT_LINE"
@@ -1258,7 +1258,7 @@
           "items": [
             {
               "color": "#92db00",
-              "id": "e7c0a67a-e069-4f76-b941-c1e315d942bb"
+              "id": "9f62f29d-ed3a-4978-aff8-c01c85954caa"
             }
           ],
           "showMode": "CONSTANT_LINE"

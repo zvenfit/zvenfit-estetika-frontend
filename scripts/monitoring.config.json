@@ -155,8 +155,8 @@
     "ydbStorage": {
       "title": "YDB: заполнение хранилища",
       "queries": [
-        "{project=\"folder__b1ge1e4iopttj79hfdfm\", service=\"ydb\", name=\"resources.storage.used_bytes\", database.serverless=\"zvenfit-estetika-leads\"}",
-        "{project=\"folder__b1ge1e4iopttj79hfdfm\", service=\"ydb\", name=\"resources.storage.limit_bytes\", database.serverless=\"zvenfit-estetika-leads\"}"
+        "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"__ydb__\", name=\"resources.storage.used_bytes\", database.serverless=\"zvenfit-estetika-leads\"}",
+        "{project=\"folder__b1ge1e4iopttj79hfdfm\", cluster=\"default\", service=\"__ydb__\", name=\"resources.storage.limit_bytes\", database.serverless=\"zvenfit-estetika-leads\"}"
       ],
       "visualization": "chart",
       "pagingAlert": true,
