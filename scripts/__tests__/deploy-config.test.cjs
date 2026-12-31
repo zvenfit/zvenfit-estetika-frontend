@@ -45,7 +45,7 @@ test('deploy preflight validates formats without returning secret values', () =>
   invalid.TELEGRAM_API_FALLBACK_IPV4S = '149.154.167.220,not-an-ip';
   invalid.LEAD_RATE_LIMIT_SECRET = 'short';
   invalid.YANDEX_METRIKA_ID = 'not-numeric';
-  assert.deepEqual(validate(invalid), {
+  assert.deepEqual(validate(invalid, { metrikaEnabled: true }), {
     missing: [],
     invalid: [
       'YC_DEPLOY_SERVICE_ACCOUNT_ID',
@@ -56,6 +56,17 @@ test('deploy preflight validates formats without returning secret values', () =>
       'TELEGRAM_API_FALLBACK_IPV4S',
     ],
   });
+});
+
+test('deploy preflight uses the build counter ID rule only in an active profile', () => {
+  for (const value of ['0', ' 123456 ', '9007199254740992']) {
+    const environment = { ...validEnvironment(), YANDEX_METRIKA_ID: value };
+    assert.deepEqual(validate(environment, { metrikaEnabled: false }).invalid, []);
+    assert.deepEqual(validate(environment, { metrikaEnabled: true }).invalid, ['YANDEX_METRIKA_ID']);
+  }
+  const environment = { ...validEnvironment(), YANDEX_METRIKA_ID: '' };
+  assert.deepEqual(validate(environment, { metrikaEnabled: true }).missing, ['YANDEX_METRIKA_ID']);
+  assert.deepEqual(validate(environment, { metrikaEnabled: false }).missing, []);
 });
 
 test('deploy preflight requires separate deploy, verifier, storage and runtime identities', () => {

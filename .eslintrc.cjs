@@ -22,6 +22,10 @@ module.exports = {
   ignorePatterns: ['dist/', 'node_modules/', 'upload/', '.cdn-upload/', 'public/js/webflow.js'],
   overrides: [
     {
+      files: ['public/js/analytics.js', 'public/js/utm-attribution.js'],
+      parserOptions: { sourceType: 'module' },
+    },
+    {
       files: ['tests/visual/**/*.js'],
       rules: {
         'no-restricted-syntax': ['error', {

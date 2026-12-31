@@ -2,11 +2,15 @@
 
 const { defineConfig, devices } = require('@playwright/test');
 
-const PORT = 4173;
+const consentProfile = process.env.ZVENFIT_CONSENT_TEST_PROFILE;
+const isConsentTest = Boolean(consentProfile);
+const consentSpec = '**/cookie-consent.spec.js';
+const PORT = isConsentTest ? 4175 : 4173;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 
 module.exports = defineConfig({
   testDir: 'tests/visual',
+  ...(isConsentTest ? { testMatch: consentSpec } : { testIgnore: consentSpec }),
   fullyParallel: false,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
@@ -21,6 +25,10 @@ module.exports = defineConfig({
   },
   use: {
     baseURL: BASE_URL,
+    ...(isConsentTest ? {
+      serviceWorkers: 'block',
+      launchOptions: { args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--no-proxy-server'] },
+    } : {}),
     trace: 'on-first-retry',
     locale: 'ru-RU',
     timezoneId: 'Europe/Moscow',
@@ -49,8 +57,9 @@ module.exports = defineConfig({
     },
   ],
   webServer: {
-    command:
-      'LEAD_API_URL=https://example.invalid/lead YANDEX_METRIKA_ID=123456 ASSET_VERSION=playwright NODE_ENV=production npm run build && npx serve dist -l 4173 --no-clipboard',
+    command: isConsentTest
+      ? `ASSET_VERSION=playwright NODE_ENV=production node -e "require('./scripts/build-static.cjs').runConsentTestBuild()" && NO_UPDATE_CHECK=1 ./node_modules/.bin/serve node_modules/.cache/zvenfit-consent -l tcp://127.0.0.1:${PORT} --no-clipboard --no-port-switching`
+      : `LEAD_API_URL=https://example.invalid/lead ASSET_VERSION=playwright NODE_ENV=production npm run build && ./node_modules/.bin/serve dist -l ${PORT} --no-clipboard`,
     url: BASE_URL,
     reuseExistingServer: false,
     timeout: 120_000,

@@ -84,17 +84,15 @@ React, Vite и Next не используются. TypeScript применяет
 
 ## Процесс сборки
 
-GTM `GTM-KQT53D6V` записан стандартными блоками в `public/index.html` и
-`public/form/index.html`: загрузчик после `<meta charset>`, `noscript` сразу
-после `<body>`. Production-сборка сохраняет их, development и staging удаляют.
-Юридические страницы и `/404.html` исключены. Теги и цели ведёт маркетолог в GTM.
+Аналитика Эстетики выключена в рабочем профиле. Сборки не содержат загрузчиков GTM,
+рекламных пикселей и резервных вставок аналитики. Скрипты согласия подключаются на
+главной и `/form/`. [Конфигурация и проверка](docs/cookie-consent.md).
 
 `build-static.cjs` добавляет перед `</head>` следующие данные; специальные маркеры в исходном HTML не нужны:
 
 | Инъекция | Источник |
 |----------|----------|
-| Яндекс Метрика | `scripts/snippets/analytics-head.html` + `YANDEX_METRIKA_ID` |
-| UTM-атрибуция | `scripts/snippets/utm-head.html` |
+| Согласие, разрешённая Метрика и UTM | `scripts/cookie-consent.config.json`, `public/js/cookie-consent.js`, `public/js/utm-attribution.js`, `public/js/analytics.js` |
 | Open Graph и canonical | метаданные страницы + `scripts/structured-data.config.json` |
 | JSON-LD | `scripts/structured-data.config.json`; пропускается для `/404.html` |
 

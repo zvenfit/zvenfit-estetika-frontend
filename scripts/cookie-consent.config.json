@@ -1,0 +1,11 @@
+{
+  "version": null,
+  "ttlDays": null,
+  "metrikaEnabled": false,
+  "utmTarget": "off",
+  "attributionTtlDays": null,
+  "campaigns": [],
+  "goals": {},
+  "metrikaStorageKeys": [],
+  "metrikaCookies": []
+}
